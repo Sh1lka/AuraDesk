@@ -9,7 +9,7 @@ $WebDir = Join-Path $RootDir 'web'
 $ConfigPath = Join-Path $RootDir 'config.json'
 $ExampleConfigPath = Join-Path $RootDir 'config.example.json'
 $TuyaSessionPath = Join-Path $RootDir 'tuya_session.json'
-$script:AppVersion = '1.0.0'
+$script:AppVersion = '1.0.1'
 $script:GitHubRepo = 'Sh1lka/AuraDesk'
 
 if (-not (Test-Path $ConfigPath) -and (Test-Path $ExampleConfigPath)) {
@@ -420,6 +420,22 @@ try {
 
             if ($path -eq '/api/version') {
                 Send-Json $res @{ version = $script:AppVersion; repo = $script:GitHubRepo }
+                continue
+            }
+
+            if ($path -eq '/api/network') {
+                $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.IPAddress -notmatch '^127\.' -and $_.IPAddress -notmatch '^169\.254\.' } |
+                    Select-Object -First 1 -ExpandProperty IPAddress)
+                $hostPart = if ($ip) { $ip } else { 'localhost' }
+                Send-Json $res @{
+                    ok          = $true
+                    lanIp       = $hostPart
+                    port        = $Port
+                    widgetUrl   = "http://${hostPart}:${Port}/"
+                    settingsUrl = "http://${hostPart}:${Port}/settings.html"
+                    lanEnabled  = $startedOnLan
+                }
                 continue
             }
 

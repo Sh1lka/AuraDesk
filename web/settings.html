@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Настройки виджета — Mi 9 Lite</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-border: rgba(255, 255, 255, 0.08);
+      --input-bg: #1f2937;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #34d399;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--panel-border);
+      background: rgba(17, 24, 39, 0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+    .brand span {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .status-pill {
+      font-size: 0.8rem;
+      color: var(--success);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    .status-pill.show { opacity: 1; }
+    .version-badge {
+      font-size: 0.74rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--muted);
+      font-weight: 600;
+      margin-left: 8px;
+    }
+    .update-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.16);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #6ee7b7;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-decoration: none;
+      animation: updatePulse 2s ease-in-out infinite;
+    }
+    .update-pill.visible { display: inline-flex; }
+    @keyframes updatePulse {
+      0%, 100% { box-shadow: 0 0 0 rgba(52, 211, 153, 0.2); }
+      50% { box-shadow: 0 0 18px rgba(52, 211, 153, 0.45); }
+    }
+    button, .btn-link {
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 9px 15px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    button:hover, .btn-link:hover {
+      border-color: var(--accent);
+    }
+    button.primary {
+      background: var(--accent);
+      color: #020617;
+      border-color: transparent;
+    }
+    button.primary:hover {
+      filter: brightness(1.08);
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(340px, 540px) 1fr;
+      gap: 24px;
+      padding: 24px;
+      flex: 1;
+      align-items: start;
+    }
+    .controls-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      background: var(--panel);
+      padding: 6px;
+      border-radius: 14px;
+      border: 1px solid var(--panel-border);
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      padding: 9px 6px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      justify-content: center;
+      border-radius: 10px;
+    }
+    .tab-btn.active {
+      background: var(--input-bg);
+      color: var(--text);
+    }
+
+    .section-card {
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 20px;
+    }
+    .section-card.active { display: flex; }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    input[type="text"], input[type="number"], input[type="time"], select {
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 0.9rem;
+      outline: none;
+      width: 100%;
+    }
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+    input[type="color"] {
+      width: 100%;
+      height: 38px;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      background: var(--input-bg);
+      padding: 3px;
+      cursor: pointer;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 0;
+    }
+    .toggle-row span {
+      font-size: 0.9rem;
+    }
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .preset-btn {
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 10px;
+      font-size: 0.8rem;
+      gap: 4px;
+    }
+    .preset-btn.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .preset-swatch {
+      width: 100%;
+      height: 14px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+
+    .test-box {
+      background: #020617;
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+    .search-results {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+    .city-item {
+      justify-content: space-between;
+      text-align: left;
+      padding: 8px 12px;
+      font-weight: 500;
+    }
+
+    /* Preview Column */
+    .preview-col {
+      position: sticky;
+      top: 86px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    .preview-toolbar {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .phone-frame {
+      width: 100%;
+      max-width: 820px;
+      aspect-ratio: 19.5 / 9;
+      background: #000;
+      border: 8px solid #1e293b;
+      border-radius: 30px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      transition: all 0.35s ease;
+    }
+    .phone-frame.portrait {
+      max-width: 380px;
+      aspect-ratio: 9 / 19.5;
+    }
+    .phone-frame iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    @media (max-width: 980px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      .preview-col {
+        position: static;
+        order: -1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div>
+        <h1>AuraDesk — Студия виджета <span class="version-badge" id="appVersionBadge">v1.0.0</span></h1>
+        <span>Настройки внешнего вида, Tuya, радара угроз и Gemini</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <a class="update-pill" id="updateAvailablePill" href="#" target="_blank">🆕 Доступна v—</a>
+      <button id="checkUpdatesBtn" title="Проверить обновления на GitHub">🔄 Обновления</button>
+      <span class="status-pill" id="saveStatus">✓ Сохранено</span>
+      <button id="resetBtn">Сброс</button>
+      <button class="primary" id="saveBtn">Сохранить</button>
+      <a class="btn-link" href="index.html" target="_blank">Открыть виджет ↗</a>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="controls-col">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="theme">🎨 Вид</button>
+        <button class="tab-btn" data-tab="clock">🕒 Часы</button>
+        <button class="tab-btn" data-tab="sensor">🌡 Датчик</button>
+        <button class="tab-btn" data-tab="weather">🌦 Погода</button>
+        <button class="tab-btn" data-tab="radar">🛡 Угрозы</button>
+        <button class="tab-btn" data-tab="gemini">✨ Gemini</button>
+      </div>
+
+      <!-- TAB: THEME -->
+      <section class="section-card active" id="tab-theme">
+        <div class="field">
+          <label>Готовые темы</label>
+          <div class="preset-grid" id="presetGrid">
+            <button class="preset-btn" data-preset="amoled"><div class="preset-swatch" style="background:#000"></div>AMOLED</button>
+            <button class="preset-btn" data-preset="aurora"><div class="preset-swatch" style="background:linear-gradient(135deg,#0f172a,#020617)"></div>Сияние</button>
+            <button class="preset-btn" data-preset="amber"><div class="preset-swatch" style="background:linear-gradient(135deg,#2a1608,#090502)"></div>Янтарь</button>
+            <button class="preset-btn" data-preset="neon"><div class="preset-swatch" style="background:linear-gradient(135deg,#2e1065,#041322)"></div>Неон</button>
+            <button class="preset-btn" data-preset="glass"><div class="preset-swatch" style="background:linear-gradient(135deg,#334155,#0f172a)"></div>Стекло</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="bgStyle">Стиль фона</label>
+          <select id="bgStyle">
+            <option value="pure-black">Чистый чёрный (#000000 для OLED)</option>
+            <option value="gradient">Градиент темы</option>
+            <option value="mesh">Анимированное свечение (Mesh)</option>
+          </select>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="accentColor">Акцент / секунды</label>
+            <input type="color" id="accentColor">
+          </div>
+          <div class="field">
+            <label for="textColor">Цвет часов</label>
+            <input type="color" id="textColor">
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="indoorColor">Цвет дома</label>
+            <input type="color" id="indoorColor">
+          </div>
+          <div class="field">
+            <label for="outdoorColor">Цвет улицы</label>
+            <input type="color" id="outdoorColor">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="glowIntensity">Интенсивность свечения: <span id="glowVal">55%</span></label>
+          <input type="range" id="glowIntensity" min="0" max="1" step="0.05">
+        </div>
+
+        <div class="toggle-row">
+          <span>Анимированные SVG-иконки погоды</span>
+          <input type="checkbox" id="animatedIcons">
+        </div>
+      </section>
+
+      <!-- TAB: CLOCK & LAYOUT -->
+      <section class="section-card" id="tab-clock">
+        <div class="field-row">
+          <div class="field">
+            <label for="layoutMode">Макет виджета</label>
+            <select id="layoutMode">
+              <option value="landscape">Горизонтальный (настольный)</option>
+              <option value="portrait">Вертикальный (портрет)</option>
+              <option value="minimal">Минималистичный</option>
+              <option value="ambient">Ночной Ambient</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fontFamily">Шрифт часов</label>
+            <select id="fontFamily">
+              <option value="Outfit">Outfit (округлый)</option>
+              <option value="Inter">Inter (чистый)</option>
+              <option value="JetBrains Mono">JetBrains Mono (цифровой)</option>
+              <option value="Space Grotesk">Space Grotesk (техно)</option>
+              <option value="System">Системный</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="clockScale">Размер часов: <span id="scaleVal">1.0x</span></label>
+          <input type="range" id="clockScale" min="0.65" max="1.35" step="0.05">
+        </div>
+
+        <div class="toggle-row"><span>24-часовой формат</span><input type="checkbox" id="format24h"></div>
+        <div class="toggle-row"><span>Показывать секунды</span><input type="checkbox" id="showSeconds"></div>
+        <div class="toggle-row"><span>Мигающее двоеточие</span><input type="checkbox" id="blinkColon"></div>
+        <div class="toggle-row"><span>Показывать дату</span><input type="checkbox" id="showDate"></div>
+        <div class="toggle-row"><span>Показывать день недели</span><input type="checkbox" id="showWeekday"></div>
+        <div class="toggle-row"><span>Прогноз на 3 дня</span><input type="checkbox" id="showForecast"></div>
+        <div class="toggle-row"><span>Показывать влажность</span><input type="checkbox" id="showHumidity"></div>
+        <div class="toggle-row"><span>Показывать ветер</span><input type="checkbox" id="showWind"></div>
+        <div class="toggle-row"><span>Защита OLED от выгорания (сдвиг пикселей)</span><input type="checkbox" id="burnInProtection"></div>
+
+        <div class="toggle-row"><span>Ночное затемнение по расписанию</span><input type="checkbox" id="nightDimEnabled"></div>
+        <div class="field-row">
+          <div class="field"><label for="nightStart">Начало ночи</label><input type="time" id="nightStart"></div>
+          <div class="field"><label for="nightEnd">Конец ночи</label><input type="time" id="nightEnd"></div>
+        </div>
+        <div class="field">
+          <label for="nightOpacity">Яркость ночью: <span id="nightOpVal">45%</span></label>
+          <input type="range" id="nightOpacity" min="0.15" max="0.9" step="0.05">
+        </div>
+      </section>
+
+      <!-- TAB: INDOOR SENSOR -->
+      <section class="section-card" id="tab-sensor">
+        <div class="field">
+          <label for="sensorMode">Тип подключения</label>
+          <select id="sensorMode">
+            <option value="tuya-sharing">Tuya Sharing (по QR-коду Smart Life / Tuya)</option>
+            <option value="tuya-local">Tuya Локальный (порт 6668 + Local Key)</option>
+            <option value="http">HTTP JSON</option>
+          </select>
+        </div>
+
+        <div id="tuyaQrPanel" style="display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;background:rgba(56,189,248,0.06);border:1px solid rgba(56,189,248,0.2);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong style="font-size:0.86rem;">Вход по QR-коду Tuya Sharing</strong>
+            <span id="tuyaStatusText" style="font-size:0.78rem;color:var(--muted);">Проверка…</span>
+          </div>
+          <div class="field">
+            <label for="tuyaUserCode">Код пользователя (User Code) из Smart Life / Tuya Smart</label>
+            <div style="display:flex;gap:8px;">
+              <input type="text" id="tuyaUserCode" placeholder="Например: eu1234567...">
+              <button type="button" id="tuyaQrBtn" class="primary">QR-код</button>
+              <button type="button" id="tuyaLogoutBtn" style="display:none;">Выйти</button>
+            </div>
+          </div>
+          <div id="tuyaQrBox" style="display:none;flex-direction:column;align-items:center;gap:8px;padding:10px;background:#fff;border-radius:12px;color:#0f172a;">
+            <img id="tuyaQrImg" alt="Tuya QR" style="width:190px;height:190px;display:block;">
+            <span style="font-size:0.78rem;font-weight:600;text-align:center;">Отсканируйте в приложении Smart Life / Tuya Smart (Профиль → Сканер)</span>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="sensorIp">IP-адрес датчика</label><input type="text" id="sensorIp" placeholder="192.168.1.66"></div>
+          <div class="field"><label for="sensorPort">Порт</label><input type="number" id="sensorPort" min="1" max="65535"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="deviceId">Tuya Device ID</label><input type="text" id="deviceId" placeholder="bf..."></div>
+          <div class="field"><label for="localKey">Tuya Local Key</label><input type="text" id="localKey" placeholder="16 символов"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="sensorPath">Путь (для HTTP)</label><input type="text" id="sensorPath" placeholder="/"></div>
+          <div class="field"><label for="roomLabel">Подпись комнаты</label><input type="text" id="roomLabel" placeholder="Дома"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="tempKey">Ключ JSON температуры</label><input type="text" id="tempKey" placeholder="temperature"></div>
+          <div class="field"><label for="humidityKey">Ключ JSON влажности</label><input type="text" id="humidityKey" placeholder="humidity"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="pollIntervalSec">Опрос (сек)</label><input type="number" id="pollIntervalSec" min="5" max="3600"></div>
+          <div class="field"><label for="tempOffset">Калибровка (°C)</label><input type="number" id="tempOffset" step="0.1" min="-10" max="10"></div>
+        </div>
+        <div class="toggle-row">
+          <span>Демо-значение, если датчик недоступен</span>
+          <input type="checkbox" id="demoFallback">
+        </div>
+        <button id="testSensorBtn">🔌 Проверить датчик сейчас</button>
+        <div class="test-box" id="sensorTestResult">Нажмите «Проверить датчик сейчас», чтобы увидеть ответ от 192.168.1.66.</div>
+      </section>
+
+      <!-- TAB: WEATHER & LOCATION -->
+      <section class="section-card" id="tab-weather">
+        <div class="field">
+          <label for="citySearch">Найти город (Open-Meteo)</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="citySearch" placeholder="Например: Санкт-Петербург">
+            <button id="searchCityBtn">Найти</button>
+          </div>
+        </div>
+        <div class="search-results" id="cityResults"></div>
+
+        <button id="detectGeoBtn">📍 Определить моё местоположение</button>
+
+        <div class="field">
+          <label for="cityName">Отображаемое название</label>
+          <input type="text" id="cityName">
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="latitude">Широта</label><input type="number" id="latitude" step="0.0001"></div>
+          <div class="field"><label for="longitude">Долгота</label><input type="number" id="longitude" step="0.0001"></div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="weatherUnits">Единицы</label>
+            <select id="weatherUnits">
+              <option value="celsius">°C (Цельсий)</option>
+              <option value="fahrenheit">°F (Фаренгейт)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="updateIntervalMin">Обновление (мин)</label>
+            <input type="number" id="updateIntervalMin" min="5" max="120">
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: RADAR THREATS -->
+      <section class="section-card" id="tab-radar">
+        <div class="toggle-row">
+          <span>Мониторинг БПЛА и ракет (radar-russia.ru)</span>
+          <input type="checkbox" id="radarEnabled">
+        </div>
+        <div class="toggle-row">
+          <span>Показывать иконки, когда угроз нет («Чисто»)</span>
+          <input type="checkbox" id="radarShowWhenClear">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="alertRadiusKm">Красная зона (км)</label>
+            <input type="number" id="alertRadiusKm" min="10" max="2000" step="10">
+          </div>
+          <div class="field">
+            <label for="radarPollSec">Обновление (сек)</label>
+            <input type="number" id="radarPollSec" min="15" max="600" step="5">
+          </div>
+        </div>
+        <div class="toggle-row">
+          <span>Звук при угрозе в красной зоне</span>
+          <input type="checkbox" id="soundEnabled">
+        </div>
+        <div class="field">
+          <label for="uavSound">Звук при угрозе БПЛА</label>
+          <div style="display:flex;gap:8px;">
+            <select id="uavSound"></select>
+            <button type="button" id="testUavSoundBtn" title="Прослушать">🔊</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="missileSound">Звук при ракетной опасности</label>
+          <div style="display:flex;gap:8px;">
+            <select id="missileSound"></select>
+            <button type="button" id="testMissileSoundBtn" title="Прослушать">🔊</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="soundVolume">Громкость: <span id="soundVolVal">70%</span></label>
+            <input type="range" id="soundVolume" min="0.1" max="1" step="0.05">
+          </div>
+          <div class="field">
+            <label for="soundCooldownMin">Пауза повтора (мин)</label>
+            <input type="number" id="soundCooldownMin" min="1" max="60">
+          </div>
+        </div>
+        <div class="test-box">Расстояние в километрах считается автоматически от координат города, выбранного во вкладке «Погода». Нажмите или наведите на иконку БПЛА / Ракетной опасности на виджете, чтобы открыть подробный тултип.</div>
+      </section>
+
+      <!-- TAB: GEMINI -->
+      <section class="section-card" id="tab-gemini">
+        <div class="toggle-row">
+          <span>Показывать кнопку Gemini на виджете</span>
+          <input type="checkbox" id="geminiEnabled">
+        </div>
+        <div class="toggle-row">
+          <span>Голосовая активация («Привет, Гемени» / «Гемени, привет»)</span>
+          <input type="checkbox" id="geminiWakeWord">
+        </div>
+        <div class="toggle-row">
+          <span>Озвучивать ответы Gemini голосом</span>
+          <input type="checkbox" id="geminiSpeak">
+        </div>
+        <div class="field">
+          <label for="geminiApiKey">Gemini API Key (из Google AI Studio)</label>
+          <input type="text" id="geminiApiKey" placeholder="AIzaSy...">
+        </div>
+        <div class="field">
+          <label for="geminiModel">Модель Gemini</label>
+          <div style="display:flex;gap:8px;">
+            <select id="geminiModel">
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash — ⭐ Для колонки · Бесплатно (лимит)</option>
+              <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite — ⚡ Сверхбыстрая · Бесплатно (лимит)</option>
+              <option value="gemini-2.5-pro">Gemini 2.5 Pro — 💎 Сложные задачи · Платно / жёсткий лимит</option>
+              <option value="gemini-2.0-flash">Gemini 2.0 Flash — 💬 Для диалогов · Бесплатно (лимит)</option>
+            </select>
+            <button type="button" id="refreshGeminiModelsBtn" title="Загрузить доступные модели по ключу">🔄</button>
+          </div>
+          <span id="geminiModelStatus" style="font-size:0.75rem;color:var(--muted);"></span>
+        </div>
+        <div class="test-box">Ассистент знает текущую температуру дома, погоду на улице и статус угроз с радара. При первом использовании на смартфоне разрешите доступ к микрофону в браузере.</div>
+      </section>
+    </div>
+
+    <!-- LIVE PREVIEW -->
+    <div class="preview-col">
+      <div class="preview-toolbar">
+        <span style="font-size:0.88rem;color:var(--muted)">Предпросмотр Xiaomi Mi 9 Lite</span>
+        <div style="display:flex;gap:8px;">
+          <button id="previewLandscapeBtn">📱 Горизонтально</button>
+          <button id="previewPortraitBtn">📱 Вертикально</button>
+        </div>
+      </div>
+      <div class="phone-frame" id="phoneFrame">
+        <iframe id="previewFrame" src="index.html?preview=1"></iframe>
+      </div>
+      <p class="hint">Все изменения сразу отображаются в превью. Нажмите «Сохранить», чтобы применить их на экране виджета.</p>
+    </div>
+  </main>
+
+  <script src="sounds.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -115,6 +115,7 @@
   let lastAlertSoundAt = { uav: 0, missile: 0 };
   let activeTooltipKind = null;
   let isPreview = new URLSearchParams(location.search).get('preview') === '1';
+  let layoutOverride = new URLSearchParams(location.search).get('layout');
 
   const el = {
     stage: document.getElementById('stage'),
@@ -200,7 +201,8 @@
 
     el.stage.classList.toggle('bg-mesh', config.theme.bgStyle === 'mesh');
 
-    el.widgetRoot.className = `widget-root layout-${config.layout.mode || 'landscape'}`;
+    const activeLayout = layoutOverride || config.layout.mode || 'landscape';
+    el.widgetRoot.className = `widget-root layout-${activeLayout}`;
     el.seconds.hidden = !config.clock.showSeconds;
     el.dateLine.hidden = !config.clock.showDate && !config.clock.showWeekday;
     el.forecastStrip.style.display = config.layout.showForecast ? 'grid' : 'none';

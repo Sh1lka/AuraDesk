@@ -7,7 +7,11 @@
 
 ---
 
-![AuraDesk Widget](screenshots/widget-landscape.png)
+![AuraDesk Landscape](screenshots/widget-landscape.png)
+
+<p align="center">
+  <img src="screenshots/widget-portrait.png" alt="AuraDesk Portrait" width="340" />
+</p>
 
 ![AuraDesk Settings Studio](screenshots/settings-studio.png)
 
@@ -38,8 +42,9 @@
   - Голосовая активация по фразе **«Привет, Гемени»** / **«Гемени, привет»** и озвучивание ответов.
   - Gemini автоматически знает текущую температуру дома, погоду и статус угроз.
   - Выбор и обновление списка моделей прямо в настройках (с подсказками по скорости и бесплатным/платным тарифам).
-- **Проверка обновлений на GitHub:**
-  - Встроенная кнопка **«🔄 Обновления»** и визуальный индикатор новой версии в шапке студии настроек.
+- **Проверка обновлений и адрес веб-панели:**
+  - В шапке студии настроек отображается **прямой сетевой адрес веб-панели** (`http://<IP>:8787/settings.html`) с кнопкой копирования — удобно при размещении панели на самом смартфоне.
+  - Встроенная кнопка **«🔄 Обновления»** и визуальный индикатор новой версии на GitHub.
 
 ### Быстрый старт
 1. Скопируйте `config.example.json` в `config.json` (или просто запустите сервер — он создаст файл автоматически).
@@ -74,7 +79,8 @@
   - Google-style Gemini sparkle button and authentic listening/speaking animations.
   - Hands-free wake-word activation (*"Привет, Гемени"* / *"Гемени, привет"*) with spoken replies and live widget telemetry context.
   - Dynamic model switcher in Settings with recommendations and free/paid tier hints.
-- **GitHub Update Checker:**
+- **GitHub Update Checker & Web Panel Address:**
+  - Displays the live **Settings Web Panel URL** (`http://<IP>:8787/settings.html`) with a one-click Copy button right in Settings (ideal when hosted directly on the smartphone).
   - Built-in **Check Updates** button and visual new-version badge in the Settings Studio header.
 
 ### Quick Start

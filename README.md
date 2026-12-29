@@ -46,12 +46,12 @@
   - В шапке студии настроек отображается **прямой сетевой адрес веб-панели** (`http://<IP>:8787/settings.html`) с кнопкой копирования — удобно при размещении панели на самом смартфоне.
   - Встроенная кнопка **«🔄 Обновления»** и визуальный индикатор новой версии на GitHub.
 
-### Быстрый старт
-1. Скопируйте `config.example.json` в `config.json` (или просто запустите сервер — он создаст файл автоматически).
-2. Запустите `start.bat` (для доступа со смартфона по Wi-Fi запустите от имени администратора).
-3. Откройте:
-   - Виджет: `http://localhost:8787/`
-   - Студию настроек: `http://localhost:8787/settings.html`
+### Как использовать (на смартфоне)
+1. Разместите веб-панель и локальный сервер на самом смартфоне (например, через встроенный HTTP-сервер в Android-приложении / Termux).
+2. Откройте виджет в полноэкранном режиме на смартфоне (`http://localhost:8787/`).
+3. Для управления внешним видом, датчиком и Gemini откройте в браузере на ПК или другом телефоне адрес веб-панели, который отображается в шапке настроек (`http://<IP-смартфона>:8787/settings.html`).
+
+> *Для предварительной настройки и тестирования на Windows без телефона можно запустить сервер локально через `server.ps1`.*
 
 ---
 
@@ -83,8 +83,9 @@
   - Displays the live **Settings Web Panel URL** (`http://<IP>:8787/settings.html`) with a one-click Copy button right in Settings (ideal when hosted directly on the smartphone).
   - Built-in **Check Updates** button and visual new-version badge in the Settings Studio header.
 
-### Quick Start
-1. Run `start.bat` (run as Administrator to listen on your LAN IP for smartphone access).
-2. Open:
-   - Widget: `http://localhost:8787/`
-   - Settings Studio: `http://localhost:8787/settings.html`
+### Usage (On Smartphone)
+1. Host the web panel and local server directly on the smartphone (e.g., via an Android WebView/HTTP server app or Termux).
+2. Open the widget in fullscreen on the phone (`http://localhost:8787/`).
+3. Open the Settings Studio from any browser on your local network using the URL shown at the top of the settings page (`http://<phone-IP>:8787/settings.html`).
+
+> *For local preview/testing on Windows before connecting the phone, you can run `server.ps1`.*

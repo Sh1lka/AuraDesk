@@ -221,6 +221,33 @@
   document.getElementById('checkUpdatesBtn')?.addEventListener('click', () => checkUpdates(true));
   checkUpdates(false);
 
+  // Network URL display
+  async function loadNetworkInfo() {
+    const inp = document.getElementById('settingsUrlDisplay');
+    if (!inp) return;
+    inp.value = location.origin + '/settings.html';
+    try {
+      const r = await fetch('/api/network', { cache: 'no-store' });
+      const d = await r.json();
+      if (d.settingsUrl) inp.value = d.settingsUrl;
+    } catch (_) {}
+  }
+
+  document.getElementById('copySettingsUrlBtn')?.addEventListener('click', async () => {
+    const inp = document.getElementById('settingsUrlDisplay');
+    const btn = document.getElementById('copySettingsUrlBtn');
+    if (!inp) return;
+    try {
+      await navigator.clipboard.writeText(inp.value);
+      btn.textContent = '✓ Скопировано';
+      setTimeout(() => { btn.textContent = '📋 Копировать'; }, 2000);
+    } catch (_) {
+      inp.select();
+    }
+  });
+
+  loadNetworkInfo();
+
   // Test sensor button
   document.getElementById('testSensorBtn').addEventListener('click', async () => {
     const out = document.getElementById('sensorTestResult');

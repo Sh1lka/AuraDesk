@@ -1,5 +1,9 @@
 # AuraDesk
 
+
+
+[![Telegram](https://img.shields.io/badge/Telegram-Sh1lka%20Projects-26A5E4?logo=telegram&logoColor=white)](https://t.me/sh1lka_projects)
+
 **Умные AMOLED-часы, климат Tuya, радар угроз и голосовой ассистент Gemini из старого смартфона**  
 **Smart AMOLED Desk Clock, Tuya Climate, Threat Radar & Gemini Voice Assistant**
 

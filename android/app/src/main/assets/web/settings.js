@@ -7,7 +7,7 @@
     weather: { locationMode: 'auto', cityName: 'Москва', regionName: '', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
     weatherAlerts: { enabled: true, showUpcomingPrecip: false },
     radar: { enabled: true, onlyMyRegion: true, myRegion: '', showWhenClear: false, alertRadiusKm: 250, pollIntervalSec: 60, soundEnabled: false, uavSound: 'tactical-ping', missileSound: 'air-raid', soundVolume: 0.7, soundCooldownMin: 5 },
-    gemini: { enabled: true, wakeWordEnabled: true, speakReplies: true, apiKey: '', model: 'gemini-3.8-live', voice: 'Aoede', continuousDialog: true },
+    gemini: { enabled: true, wakeWordEnabled: true, speakReplies: true, apiKey: '', model: 'gemini-3.8-live', voice: 'Aoede', continuousDialog: true, tvNoiseFilter: 'strong' },
     unihome: { enabled: true, url: 'http://127.0.0.1:8788', token: '' },
     updates: { repo: 'Sh1lka/AuraDesk', token: '' }
   };
@@ -215,6 +215,7 @@
     bindValue('geminiWakeWord', () => cfg.gemini.wakeWordEnabled, (v) => (cfg.gemini.wakeWordEnabled = v));
     bindValue('geminiSpeak', () => cfg.gemini.speakReplies, (v) => (cfg.gemini.speakReplies = v));
     bindValue('geminiContinuous', () => cfg.gemini.continuousDialog, (v) => (cfg.gemini.continuousDialog = v));
+    bindValue('geminiTvNoiseFilter', () => cfg.gemini.tvNoiseFilter || 'strong', (v) => (cfg.gemini.tvNoiseFilter = v));
     bindValue('geminiVoice', () => cfg.gemini.voice, (v) => (cfg.gemini.voice = v));
     bindValue('geminiApiKey', () => cfg.gemini.apiKey, (v) => (cfg.gemini.apiKey = v.trim()));
     bindValue('geminiModel', () => cfg.gemini.model, (v) => (cfg.gemini.model = v));

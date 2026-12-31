@@ -78,9 +78,15 @@ class GeminiLiveEngine(
     @Volatile private var pendingToolCalls = 0
     @Volatile private var toolResponsePendingModel = false
     @Volatile private var followUpDeadlineMs = 0L
-    @Volatile private var ambientRms = 140.0
+    @Volatile private var ambientRms = 180.0
+    @Volatile private var tvNoiseFilter = "strong"
     private var agcGain = 2.2
     private var speechHoldUntilMs = 0L
+    private var hpPrevIn = 0.0
+    private var hpPrevOut = 0.0
+    private var onsetFrames = 0
+    private var liveGateOpen = false
+    private val preRollFrames = ArrayDeque<ByteArray>()
 
     private val preSetupAudioQueue = ConcurrentLinkedQueue<ByteArray>()
     private val currentReplySb = StringBuilder()
@@ -96,6 +102,7 @@ class GeminiLiveEngine(
     fun start() {
         if (engineRunning) return
         engineRunning = true
+        reloadSettings()
         initAudioTrack()
         StorageService.unpack(
             context,
@@ -115,6 +122,17 @@ class GeminiLiveEngine(
 
     fun setWakeWordEnabled(enabled: Boolean) {
         wakeEnabled = enabled
+    }
+
+    fun reloadSettings() {
+        try {
+            if (!configFile.exists()) return
+            val gem = JSONObject(configFile.readText(Charsets.UTF_8)).optJSONObject("gemini") ?: return
+            wakeEnabled = gem.optBoolean("wakeWordEnabled", wakeEnabled)
+            val mode = gem.optString("tvNoiseFilter", "strong").trim().lowercase(Locale.ROOT)
+            tvNoiseFilter = if (mode in setOf("strong", "medium", "off")) mode else "strong"
+            Log.i(TAG, "Audio filter settings reloaded: wakeEnabled=$wakeEnabled tvNoiseFilter=$tvNoiseFilter")
+        } catch (_: Exception) {}
     }
 
     fun isLiveActive(): Boolean = inLiveMode
@@ -263,32 +281,95 @@ class GeminiLiveEngine(
             } catch (_: Exception) {}
 
             val buf = ByteArray(FRAME_BYTES_IN)
+            val silenceBuf = ByteArray(FRAME_BYTES_IN)
             try {
                 recorder.startRecording()
-                Log.i(TAG, "Unified 16kHz AudioRecord loop active (MIC far-field + noise-gated AGC, Vosk=${voskRec != null}, AEC=${aec?.enabled})")
+                Log.i(TAG, "Unified 16kHz AudioRecord loop active (MIC far-field + anti-TV gate=$tvNoiseFilter, Vosk=${voskRec != null}, AEC=${aec?.enabled}, NS=${ns?.enabled})")
 
                 while (engineRunning && !Thread.currentThread().isInterrupted) {
                     val n = recorder.read(buf, 0, buf.size)
                     if (n <= 0) continue
 
+                    val filterMode = tvNoiseFilter
+                    if (filterMode != "off") {
+                        // Cut <175Hz TV rumble / speaker boom before RMS & transmission
+                        applyHighPassInPlace(buf, n)
+                    }
+
                     val now = System.currentTimeMillis()
                     val rawRms = computeRms(buf, n)
-                    val isSpeechFrame = rawRms > ambientRms * 1.24
-                    if (isSpeechFrame) {
-                        speechHoldUntilMs = now + 260L
+
+                    val openMult: Double
+                    val closeMult: Double
+                    val absOpenMin: Double
+                    val absCloseMin: Double
+                    val neededFrames: Int
+                    val holdMs: Long
+                    val idleBgAtten: Double
+                    when (filterMode) {
+                        "strong" -> {
+                            openMult = 2.15
+                            closeMult = 1.38
+                            absOpenMin = 420.0
+                            absCloseMin = 240.0
+                            neededFrames = 3
+                            holdMs = 520L
+                            idleBgAtten = 0.14
+                        }
+                        "medium" -> {
+                            openMult = 1.68
+                            closeMult = 1.25
+                            absOpenMin = 290.0
+                            absCloseMin = 180.0
+                            neededFrames = 2
+                            holdMs = 460L
+                            idleBgAtten = 0.25
+                        }
+                        else -> {
+                            openMult = 1.25
+                            closeMult = 1.12
+                            absOpenMin = 150.0
+                            absCloseMin = 110.0
+                            neededFrames = 1
+                            holdMs = 340L
+                            idleBgAtten = 0.65
+                        }
                     }
-                    val speechActive = isSpeechFrame || now < speechHoldUntilMs
+
+                    val openThresh = maxOf(ambientRms * openMult, absOpenMin)
+                    val closeThresh = maxOf(ambientRms * closeMult, absCloseMin)
+                    val aboveOpen = rawRms > openThresh
+                    val aboveClose = rawRms > closeThresh
+
+                    if (aboveOpen) {
+                        onsetFrames = (onsetFrames + 1).coerceAtMost(10)
+                        if (onsetFrames >= neededFrames) {
+                            speechHoldUntilMs = now + holdMs
+                        }
+                    } else if (now < speechHoldUntilMs && aboveClose) {
+                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 240L)
+                    } else if (now >= speechHoldUntilMs) {
+                        onsetFrames = 0
+                    }
+
+                    val speechActive = (onsetFrames >= neededFrames) || (now < speechHoldUntilMs)
+
+                    // Adaptive room/TV noise floor tracking only when user speech gate is closed
+                    if (!speechActive && !aboveOpen) {
+                        ambientRms = if (rawRms < ambientRms) {
+                            (ambientRms * 0.96 + rawRms * 0.04).coerceAtLeast(80.0)
+                        } else {
+                            (ambientRms * 0.97 + rawRms * 0.03).coerceAtMost(1600.0)
+                        }
+                    }
 
                     if (!inLiveMode) {
-                        // Track noise floor only during quiet frames so distant speech doesn't skew baseline
-                        if (!speechActive) {
-                            ambientRms = ambientRms * 0.985 + rawRms * 0.015
-                        }
-                        // Far-field boost (2.2x..4.8x) for local Vosk wake-word detection across the room
+                        liveGateOpen = false
+                        preRollFrames.clear()
                         val targetGain = if (speechActive) {
-                            (3600.0 / rawRms.coerceAtLeast(140.0)).coerceIn(2.4, 4.8)
+                            (3800.0 / rawRms.coerceAtLeast(140.0)).coerceIn(2.2, 4.4)
                         } else {
-                            2.2
+                            idleBgAtten
                         }
                         agcGain = agcGain * 0.6 + targetGain * 0.4
                         applyGainInPlace(buf, n, agcGain)
@@ -307,11 +388,10 @@ class GeminiLiveEngine(
                             }
                         }
                     } else {
-                        // LIVE MODE: Check follow-up silence deadline when not playing audio and no tool call pending
-                        val isPlaying = now < playbackDoneAtMs + 220L
+                        // LIVE MODE: Close after inactivity; extend window ONLY on verified speech above TV floor
+                        val isPlaying = now < playbackDoneAtMs + 280L
                         if (!isPlaying && !modelTurnPending && pendingToolCalls == 0 && !toolResponsePendingModel && followUpDeadlineMs > 0L) {
-                            val speechThreshold = (ambientRms * 1.85).coerceIn(220.0, 1400.0)
-                            if (rawRms > speechThreshold) {
+                            if (speechActive && aboveClose) {
                                 followUpDeadlineMs = maxOf(followUpDeadlineMs, now + 4500L)
                             } else if (now > followUpDeadlineMs) {
                                 Log.i(TAG, "Smart-speaker silence window expired -> closing Live session")
@@ -321,25 +401,52 @@ class GeminiLiveEngine(
                         }
 
                         // Gate mic while speaker is actively playing Gemini's voice to prevent self-echo interruption
-                        if (isPlaying) continue
-
-                        // Noise-gated AGC for Gemini Live:
-                        // Boost speech up to 3.6x for distant voices, while attenuating silence to 0.45x so server VAD reacts fast!
-                        val liveTargetGain = if (speechActive) {
-                            (3200.0 / rawRms.coerceAtLeast(150.0)).coerceIn(1.8, 3.6)
-                        } else {
-                            0.45
+                        if (isPlaying) {
+                            liveGateOpen = false
+                            onsetFrames = 0
+                            speechHoldUntilMs = 0L
+                            preRollFrames.clear()
+                            continue
                         }
-                        agcGain = agcGain * 0.6 + liveTargetGain * 0.4
-                        applyGainInPlace(buf, n, agcGain)
 
-                        val chunk = buf.copyOf(n)
-                        if (!wsSetupReady) {
-                            if (preSetupAudioQueue.size < 60) {
-                                preSetupAudioQueue.offer(chunk)
+                        if (!speechActive) {
+                            liveGateOpen = false
+                            preRollFrames.addLast(buf.copyOf(n))
+                            while (preRollFrames.size > 4) preRollFrames.removeFirst()
+                            val chunk = if (filterMode == "off") {
+                                buf.copyOf(n).also { applyGainInPlace(it, n, 0.45) }
+                            } else {
+                                // Send pure silence instead of TV background speech so Gemini ASR ignores TV
+                                if (silenceBuf.size == n) silenceBuf.copyOf() else ByteArray(n)
+                            }
+                            if (!wsSetupReady) {
+                                if (preSetupAudioQueue.size < 60) preSetupAudioQueue.offer(chunk)
+                            } else {
+                                sendPcmChunk(chunk)
                             }
                         } else {
-                            sendPcmChunk(chunk)
+                            val liveTargetGain = (3200.0 / rawRms.coerceAtLeast(160.0)).coerceIn(1.6, 3.6)
+                            agcGain = agcGain * 0.6 + liveTargetGain * 0.4
+
+                            if (!liveGateOpen) {
+                                liveGateOpen = true
+                                while (preRollFrames.isNotEmpty()) {
+                                    val pre = preRollFrames.removeFirst()
+                                    applyGainInPlace(pre, pre.size, agcGain)
+                                    if (!wsSetupReady) {
+                                        if (preSetupAudioQueue.size < 60) preSetupAudioQueue.offer(pre)
+                                    } else {
+                                        sendPcmChunk(pre)
+                                    }
+                                }
+                            }
+                            applyGainInPlace(buf, n, agcGain)
+                            val chunk = buf.copyOf(n)
+                            if (!wsSetupReady) {
+                                if (preSetupAudioQueue.size < 60) preSetupAudioQueue.offer(chunk)
+                            } else {
+                                sendPcmChunk(chunk)
+                            }
                         }
                     }
                 }
@@ -352,6 +459,24 @@ class GeminiLiveEngine(
                 try { recorder.stop(); recorder.release() } catch (_: Exception) {}
             }
         }, "AuraVoiceEngine").apply { start() }
+    }
+
+    private fun applyHighPassInPlace(bytes: ByteArray, len: Int) {
+        val count = len / 2
+        val alpha = 0.933 // ~175 Hz @ 16 kHz high-pass filter
+        var prevIn = hpPrevIn
+        var prevOut = hpPrevOut
+        for (i in 0 until count) {
+            val x = ((bytes[i * 2 + 1].toInt() shl 8) or (bytes[i * 2].toInt() and 0xFF)).toShort().toDouble()
+            val y = alpha * (prevOut + x - prevIn)
+            prevIn = x
+            prevOut = y
+            val s = y.toInt().coerceIn(-32767, 32767)
+            bytes[i * 2] = (s and 0xFF).toByte()
+            bytes[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
+        }
+        hpPrevIn = prevIn
+        hpPrevOut = prevOut
     }
 
     private fun applyGainInPlace(bytes: ByteArray, len: Int, gain: Double) {
@@ -382,8 +507,13 @@ class GeminiLiveEngine(
 
     private fun activateLiveSession() {
         if (inLiveMode) return
+        reloadSettings()
         inLiveMode = true
         wsSetupReady = false
+        liveGateOpen = false
+        onsetFrames = 0
+        speechHoldUntilMs = 0L
+        preRollFrames.clear()
         modelTurnPending = false
         pendingToolCalls = 0
         toolResponsePendingModel = false
@@ -445,6 +575,16 @@ class GeminiLiveEngine(
                     ))
                     .put("outputAudioTranscription", JSONObject())
                     .put("inputAudioTranscription", JSONObject())
+                if (tvNoiseFilter != "off") {
+                    setupInner.put("realtimeInputConfig", JSONObject().put(
+                        "automaticActivityDetection",
+                        JSONObject()
+                            .put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
+                            .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                            .put("prefixPaddingMs", 120)
+                            .put("silenceDurationMs", 550)
+                    ))
+                }
                 if (enableSearchTool) {
                     val fnSearch = JSONObject()
                         .put("name", "web_search")

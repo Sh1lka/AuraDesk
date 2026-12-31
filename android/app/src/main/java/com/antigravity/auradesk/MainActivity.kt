@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private val configReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val cfgJson = intent?.getStringExtra("config") ?: return
+            liveEngine?.reloadSettings()
             evalJs("window.postMessage({ type: 'APPLY_CONFIG', config: $cfgJson }, '*');")
         }
     }

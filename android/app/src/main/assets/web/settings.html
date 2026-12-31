@@ -810,6 +810,15 @@
           <input type="checkbox" id="geminiContinuous">
         </div>
         <div class="field">
+          <label for="geminiTvNoiseFilter">Фильтр фонового шума и телевизора</label>
+          <select id="geminiTvNoiseFilter">
+            <option value="strong">Сильный (отсекать телевизор и фоновые разговоры)</option>
+            <option value="medium">Умеренный (баланс для жилой комнаты)</option>
+            <option value="off">Выкл (максимальная чувствительность, тихая комната)</option>
+          </select>
+          <span style="font-size:0.75rem;color:var(--muted);">Адаптируется под громкость фона/ТВ, срезает низкочастотный гул и не передаёт чужую речь в диалог.</span>
+        </div>
+        <div class="field">
           <label for="geminiVoice">Голос Gemini (оригинальные голоса Gemini)</label>
           <div style="display:flex;gap:8px;">
             <select id="geminiVoice">

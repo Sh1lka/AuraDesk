@@ -77,7 +77,8 @@
     "apiKey": "",
     "model": "gemini-3.8-live",
     "voice": "Aoede",
-    "continuousDialog": true
+    "continuousDialog": true,
+    "tvNoiseFilter": "strong"
   },
   "unihome": {
     "enabled": true,

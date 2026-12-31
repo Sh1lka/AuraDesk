@@ -45,6 +45,7 @@
     "roomLabel": "Дома"
   },
   "weather": {
+    "locationMode": "auto",
     "cityName": "Москва",
     "regionName": "Москва",
     "latitude": 55.7558,

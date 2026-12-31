@@ -662,15 +662,24 @@
       <!-- TAB: WEATHER & LOCATION -->
       <section class="section-card" id="tab-weather">
         <div class="field">
-          <label for="citySearch">Найти город (Open-Meteo)</label>
+          <label for="locationMode">Источник местоположения для погоды и угроз</label>
+          <select id="locationMode">
+            <option value="auto">📍 Местоположение смартфона (по умолчанию)</option>
+            <option value="city">🏙 Выбранный город вручную</option>
+          </select>
+        </div>
+
+        <button type="button" id="detectGeoBtn">📍 Определить местоположение смартфона</button>
+        <div id="geoDetectStatus" style="font-size:0.78rem;color:var(--muted);"></div>
+
+        <div class="field">
+          <label for="citySearch">Найти город вручную (Open-Meteo)</label>
           <div style="display:flex;gap:8px;">
             <input type="text" id="citySearch" placeholder="Например: Санкт-Петербург">
             <button id="searchCityBtn">Найти</button>
           </div>
         </div>
         <div class="search-results" id="cityResults"></div>
-
-        <button id="detectGeoBtn">📍 Определить моё местоположение</button>
 
         <div class="field">
           <label for="cityName">Отображаемое название</label>

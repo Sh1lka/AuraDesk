@@ -1,6 +1,12 @@
 package com.antigravity.auradesk
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -20,6 +26,7 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.zip.CRC32
@@ -30,7 +37,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class AuraWebServer(private val context: Context, private val port: Int = 8787) {
     companion object {
-        const val APP_VERSION = "1.0.12"
+        const val APP_VERSION = "1.0.13"
         const val GITHUB_REPO = "Sh1lka/AuraDesk"
         private const val TUYA_CLIENT_ID = "HA_3y9q4ak7g4ephrvke"
         private const val TUYA_LOGIN_BASE = "https://apigw.iotbing.com"
@@ -192,6 +199,7 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                     "/api/tuya/qr" -> handleTuyaQr(out, parseQuery(queryStr))
                     "/api/tuya/poll" -> handleTuyaPoll(out, parseQuery(queryStr))
                     "/api/sensor" -> handleSensor(out, parseQuery(queryStr))
+                    "/api/location" -> handleLocation(out)
                     "/api/unihome/test" -> handleUniHomeTest(out, parseQuery(queryStr))
                     else -> serveStatic(out, path)
                 }
@@ -250,6 +258,100 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
             }
         } catch (_: Exception) {}
         return null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun handleLocation(out: java.io.OutputStream) {
+        var bestLoc: Location? = null
+        try {
+            val hasFine = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (hasFine || hasCoarse) {
+                val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val providers = listOf(
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER
+                )
+                for (p in providers) {
+                    val loc = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null } ?: continue
+                    if (bestLoc == null || loc.time > bestLoc!!.time) {
+                        bestLoc = loc
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        if (bestLoc != null) {
+            val lat = bestLoc!!.latitude
+            val lon = bestLoc!!.longitude
+            var city = ""
+            var region = ""
+
+            // 1. Reverse-geocode with Android Geocoder
+            try {
+                @Suppress("DEPRECATION")
+                val addrs = Geocoder(context, Locale("ru", "RU")).getFromLocation(lat, lon, 1)
+                val a = addrs?.firstOrNull()
+                if (a != null) {
+                    city = (a.locality ?: a.subAdminArea ?: "").trim()
+                    region = (a.adminArea ?: "").trim()
+                    if (city.isBlank()) city = region
+                }
+            } catch (_: Exception) {}
+
+            // 2. Fallback to OpenStreetMap Nominatim in Russian if Geocoder missed
+            if (city.isBlank()) {
+                try {
+                    val nomUrl = "https://nominatim.openstreetmap.org/reverse?format=json&lat=$lat&lon=$lon&accept-language=ru&zoom=10"
+                    val raw = httpRequest(nomUrl, "GET", mapOf("User-Agent" to "AuraDesk/$APP_VERSION"), null, 4000)
+                    val addr = JSONObject(raw).optJSONObject("address")
+                    if (addr != null) {
+                        city = addr.optString("city", "")
+                            .ifBlank { addr.optString("town", "") }
+                            .ifBlank { addr.optString("village", "") }
+                            .ifBlank { addr.optString("state", "") }
+                            .trim()
+                        region = addr.optString("state", "").trim()
+                    }
+                } catch (_: Exception) {}
+            }
+
+            sendJson(
+                out,
+                200,
+                JSONObject()
+                    .put("ok", true)
+                    .put("latitude", Math.round(lat * 10000.0) / 10000.0)
+                    .put("longitude", Math.round(lon * 10000.0) / 10000.0)
+                    .put("city", city.ifBlank { "Моё местоположение" })
+                    .put("region", region)
+                    .put("source", "android-location")
+            )
+            return
+        }
+
+        // 3. Fallback to IP geolocation on the phone itself
+        try {
+            val raw = httpRequest("https://ipwho.is/?lang=ru", "GET", mapOf("User-Agent" to "AuraDesk/$APP_VERSION"), null, 5000)
+            val obj = JSONObject(raw)
+            if (obj.optBoolean("success", false)) {
+                sendJson(
+                    out,
+                    200,
+                    JSONObject()
+                        .put("ok", true)
+                        .put("latitude", Math.round(obj.optDouble("latitude") * 10000.0) / 10000.0)
+                        .put("longitude", Math.round(obj.optDouble("longitude") * 10000.0) / 10000.0)
+                        .put("city", obj.optString("city", "Моё местоположение"))
+                        .put("region", obj.optString("region", ""))
+                        .put("source", "ip")
+                )
+                return
+            }
+        } catch (_: Exception) {}
+
+        sendJson(out, 200, JSONObject().put("ok", false).put("error", "Не удалось определить координаты. Включите Геолокацию в шторке смартфона."))
     }
 
     private fun handleUniHomeTest(out: java.io.OutputStream, qs: Map<String, String>) {

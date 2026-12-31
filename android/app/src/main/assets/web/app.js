@@ -48,6 +48,7 @@
       roomLabel: 'Дома'
     },
     weather: {
+      locationMode: 'auto',
       cityName: 'Москва',
       regionName: '',
       latitude: 55.7558,
@@ -128,8 +129,58 @@
   let lastAlertSoundAt = { uav: 0, missile: 0 };
   let activeTooltipKind = null;
   let sunState = { sunriseMin: null, sunsetMin: null, isDayApi: null };
+  let autoGeoState = { resolved: false, latitude: null, longitude: null, cityName: '', regionName: '' };
   let isPreview = new URLSearchParams(location.search).get('preview') === '1';
   let layoutOverride = new URLSearchParams(location.search).get('layout');
+
+  function getEffectiveWeatherLocation() {
+    if (config.weather?.locationMode !== 'city' && autoGeoState.resolved && autoGeoState.latitude !== null && autoGeoState.longitude !== null) {
+      return {
+        latitude: autoGeoState.latitude,
+        longitude: autoGeoState.longitude,
+        cityName: autoGeoState.cityName || config.weather.cityName || 'Погода',
+        regionName: autoGeoState.regionName || config.weather.regionName || ''
+      };
+    }
+    return {
+      latitude: Number(config.weather?.latitude || 55.7558),
+      longitude: Number(config.weather?.longitude || 37.6173),
+      cityName: config.weather?.cityName || 'Погода',
+      regionName: config.weather?.regionName || ''
+    };
+  }
+
+  async function refreshPhoneLocation(triggerWeatherUpdate = false) {
+    try {
+      const r = await fetch('/api/location?_t=' + Date.now(), { cache: 'no-store' });
+      const d = await r.json();
+      if (d.ok && d.latitude !== undefined && d.longitude !== undefined) {
+        const changed = (
+          Math.abs((autoGeoState.latitude || 0) - Number(d.latitude)) > 0.01 ||
+          Math.abs((autoGeoState.longitude || 0) - Number(d.longitude)) > 0.01 ||
+          autoGeoState.cityName !== (d.city || '')
+        );
+        autoGeoState = {
+          resolved: true,
+          latitude: Number(d.latitude),
+          longitude: Number(d.longitude),
+          cityName: d.city || config.weather?.cityName || 'Погода',
+          regionName: d.region || ''
+        };
+        if (config.weather?.locationMode !== 'city') {
+          el.cityLabel.textContent = autoGeoState.cityName;
+          applyPresentation();
+          refreshRadarRegionMatches();
+          renderRadar();
+          if (triggerWeatherUpdate && changed) {
+            fetchWeather();
+          }
+        }
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
 
   const CITY_TO_REGION_HINTS = {
     'санкт-петербург': ['санкт-петербург', 'петербург', 'ленинградск'],
@@ -399,7 +450,8 @@
     if (sunState.sunriseMin !== null && sunState.sunsetMin !== null) {
       inSunNight = (curMin >= sunState.sunsetMin || curMin < sunState.sunriseMin);
     } else {
-      const calc = computeSunTimes(Number(config.weather.latitude || 55.75), Number(config.weather.longitude || 37.61), now);
+      const loc = getEffectiveWeatherLocation();
+      const calc = computeSunTimes(loc.latitude, loc.longitude, now);
       if (calc.polarNight) inSunNight = true;
       else if (calc.polarDay) inSunNight = false;
       else inSunNight = (curMin >= calc.sunsetMin || curMin < calc.sunriseMin);
@@ -472,7 +524,7 @@
     el.forecastStrip.style.display = config.layout.showForecast ? 'grid' : 'none';
 
     el.roomLabel.textContent = config.sensor.roomLabel || 'Дома';
-    el.cityLabel.textContent = config.weather.cityName || 'Погода';
+    el.cityLabel.textContent = getEffectiveWeatherLocation().cityName;
     if (el.soundToggleBtn) {
       el.soundToggleBtn.textContent = config.radar?.soundEnabled ? '🔊 Звук' : '🔇 Звук';
     }
@@ -487,10 +539,14 @@
       startSensorLoop();
     }
 
-    const wKey = JSON.stringify([config.weather.latitude, config.weather.longitude, config.weather.updateIntervalMin, config.weather.units]);
+    const wKey = JSON.stringify([config.weather.locationMode, config.weather.latitude, config.weather.longitude, config.weather.updateIntervalMin, config.weather.units]);
     if (wKey !== lastWeatherCfgKey) {
       lastWeatherCfgKey = wKey;
-      startWeatherLoop();
+      if (config.weather.locationMode !== 'city' && !autoGeoState.resolved) {
+        refreshPhoneLocation(false).finally(() => startWeatherLoop());
+      } else {
+        startWeatherLoop();
+      }
     } else {
       recomputeWeatherAlert();
     }
@@ -748,7 +804,7 @@
         alert.description += ` (с ${startHour})`;
       }
 
-      const key = `${config.weather.cityName || ''}|${alert.category}`;
+      const key = `${getEffectiveWeatherLocation().cityName || ''}|${alert.category}`;
       if (weatherAlertState.firstSeenKey !== key) {
         weatherAlertState.firstSeenKey = key;
         weatherAlertState.firstSeenAt = Date.now();
@@ -834,8 +890,9 @@
 
   async function fetchWeather() {
     const w = config.weather;
+    const loc = getEffectiveWeatherLocation();
     const unitParam = w.units === 'fahrenheit' ? '&temperature_unit=fahrenheit' : '';
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(w.latitude)}&longitude=${encodeURIComponent(w.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=3${unitParam}`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=3${unitParam}`;
 
     try {
       const res = await fetch(url);
@@ -965,8 +1022,9 @@
       }
     }
 
-    const cityRaw = String(config.weather?.cityName || '').trim().toLowerCase().replace(/ё/g, 'е');
-    const regionNameStem = normalizeRegionStem(config.weather?.regionName || '');
+    const loc = getEffectiveWeatherLocation();
+    const cityRaw = String(loc.cityName || '').trim().toLowerCase().replace(/ё/g, 'е');
+    const regionNameStem = normalizeRegionStem(loc.regionName || '');
 
     if (regionNameStem && regionNameStem.length >= 4) {
       if (regHaystack.includes(regionNameStem)) return true;
@@ -1009,8 +1067,9 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const active = Array.isArray(data.active) ? data.active : [];
-      const myLat = Number(config.weather.latitude);
-      const myLon = Number(config.weather.longitude);
+      const loc = getEffectiveWeatherLocation();
+      const myLat = Number(loc.latitude);
+      const myLon = Number(loc.longitude);
 
       const uavList = [];
       const missileList = [];
@@ -1178,7 +1237,7 @@
   function showTooltip(kind, anchorEl) {
     activeTooltipKind = kind;
     const tt = el.threatTooltip;
-    const city = config.weather.cityName || 'вас';
+    const city = getEffectiveWeatherLocation().cityName || 'вас';
 
     if (kind === 'weather') {
       const a = weatherAlertState.alert;
@@ -1395,6 +1454,9 @@
   loadConfig();
   if (!isPreview) {
     setInterval(loadConfig, 2500);
+    setInterval(() => {
+      if (config.weather?.locationMode !== 'city') refreshPhoneLocation(true);
+    }, 30 * 60 * 1000);
     requestWakeLock();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') requestWakeLock();

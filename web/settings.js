@@ -4,7 +4,7 @@
     layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, burnInProtection: true, nightAutoMode: 'off', nightTemplate: 'ambient', nightTheme: 'amoled', nightDimEnabled: false, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.65 },
     theme: { preset: 'amoled', bgStyle: 'pure-black', accentColor: '#38bdf8', indoorColor: '#34d399', outdoorColor: '#fbbf24', textColor: '#f8fafc', animatedIcons: true, glowIntensity: 0.55 },
     sensor: { mode: 'tuya-sharing', ip: '192.168.1.66', port: 6668, path: '/', deviceId: '', localKey: '', tuyaUserCode: '', tempKey: 'temperature', humidityKey: 'humidity', pollIntervalSec: 15, tempOffset: 0.0, demoFallback: true, roomLabel: 'Дома' },
-    weather: { cityName: 'Москва', regionName: '', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
+    weather: { locationMode: 'auto', cityName: 'Москва', regionName: '', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
     weatherAlerts: { enabled: true, showUpcomingPrecip: false },
     radar: { enabled: true, onlyMyRegion: true, myRegion: '', showWhenClear: false, alertRadiusKm: 250, pollIntervalSec: 60, soundEnabled: false, uavSound: 'tactical-ping', missileSound: 'air-raid', soundVolume: 0.7, soundCooldownMin: 5 },
     gemini: { enabled: true, wakeWordEnabled: true, speakReplies: true, apiKey: '', model: 'gemini-3.8-live', voice: 'Aoede', continuousDialog: true },
@@ -171,6 +171,7 @@
 
     // Weather & Windows 11 Weather Alerts
     if (!cfg.weatherAlerts) cfg.weatherAlerts = { ...DEFAULT_CONFIG.weatherAlerts };
+    bindValue('locationMode', () => cfg.weather.locationMode || 'auto', (v) => { cfg.weather.locationMode = v; updateLabels(); });
     bindValue('cityName', () => cfg.weather.cityName, (v) => { cfg.weather.cityName = v; updateLabels(); });
     bindValue('latitude', () => cfg.weather.latitude, (v) => (cfg.weather.latitude = Number(v)), Number);
     bindValue('longitude', () => cfg.weather.longitude, (v) => (cfg.weather.longitude = Number(v)), Number);
@@ -536,10 +537,13 @@
         b.className = 'city-item';
         b.textContent = `${item.name}${item.admin1 ? ', ' + item.admin1 : ''} (${item.country_code || ''})`;
         b.addEventListener('click', () => {
+          cfg.weather.locationMode = 'city';
           cfg.weather.cityName = item.name;
           cfg.weather.regionName = item.admin1 || '';
           cfg.weather.latitude = Number(item.latitude.toFixed(4));
           cfg.weather.longitude = Number(item.longitude.toFixed(4));
+          const lmEl = document.getElementById('locationMode');
+          if (lmEl) lmEl.value = 'city';
           document.getElementById('cityName').value = cfg.weather.cityName;
           document.getElementById('latitude').value = cfg.weather.latitude;
           document.getElementById('longitude').value = cfg.weather.longitude;
@@ -794,37 +798,62 @@
 
   refreshTuyaStatus();
 
-  // Detect geolocation
-  document.getElementById('detectGeoBtn').addEventListener('click', () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        cfg.weather.latitude = Number(pos.coords.latitude.toFixed(4));
-        cfg.weather.longitude = Number(pos.coords.longitude.toFixed(4));
-        document.getElementById('latitude').value = cfg.weather.latitude;
-        document.getElementById('longitude').value = cfg.weather.longitude;
-        cfg.weather.cityName = 'Моё местоположение';
-        document.getElementById('cityName').value = cfg.weather.cityName;
-        pushPreview();
-      },
-      async () => {
-        try {
-          const r = await fetch('https://ipapi.co/json/');
-          const d = await r.json();
-          if (d.latitude && d.longitude) {
-            cfg.weather.latitude = Number(d.latitude.toFixed(4));
-            cfg.weather.longitude = Number(d.longitude.toFixed(4));
-            cfg.weather.cityName = d.city || 'Моё местоположение';
-            cfg.weather.regionName = d.region || '';
-            document.getElementById('latitude').value = cfg.weather.latitude;
-            document.getElementById('longitude').value = cfg.weather.longitude;
-            document.getElementById('cityName').value = cfg.weather.cityName;
-            updateLabels();
-            pushPreview();
-          }
-        } catch (_) {}
+  // Detect geolocation (smartphone native GPS/network /api/location first, then browser fallback)
+  async function applyDetectedLocation(lat, lon, city, region, source) {
+    cfg.weather.locationMode = 'auto';
+    cfg.weather.latitude = Number(Number(lat).toFixed(4));
+    cfg.weather.longitude = Number(Number(lon).toFixed(4));
+    cfg.weather.cityName = city || 'Моё местоположение';
+    cfg.weather.regionName = region || '';
+    const lmEl = document.getElementById('locationMode');
+    if (lmEl) lmEl.value = 'auto';
+    document.getElementById('cityName').value = cfg.weather.cityName;
+    document.getElementById('latitude').value = cfg.weather.latitude;
+    document.getElementById('longitude').value = cfg.weather.longitude;
+    const st = document.getElementById('geoDetectStatus');
+    if (st) {
+      st.textContent = `✓ Определено: ${cfg.weather.cityName}${cfg.weather.regionName ? ' (' + cfg.weather.regionName + ')' : ''} [${cfg.weather.latitude}, ${cfg.weather.longitude}]`;
+      st.style.color = 'var(--success)';
+    }
+    updateLabels();
+    pushPreview();
+  }
+
+  document.getElementById('detectGeoBtn').addEventListener('click', async () => {
+    const st = document.getElementById('geoDetectStatus');
+    if (st) { st.textContent = '📍 Определяю местоположение смартфона…'; st.style.color = 'var(--muted)'; }
+
+    try {
+      const r = await fetch('/api/location?_t=' + Date.now(), { cache: 'no-store' });
+      const d = await r.json();
+      if (d.ok && d.latitude !== undefined && d.longitude !== undefined) {
+        await applyDetectedLocation(d.latitude, d.longitude, d.city, d.region, d.source);
+        return;
       }
-    );
+    } catch (_) {}
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          await applyDetectedLocation(pos.coords.latitude, pos.coords.longitude, 'Моё местоположение', '', 'browser');
+        },
+        async () => {
+          try {
+            const r = await fetch('https://ipwho.is/?lang=ru');
+            const d = await r.json();
+            if (d.success && d.latitude && d.longitude) {
+              await applyDetectedLocation(d.latitude, d.longitude, d.city, d.region, 'ip');
+              return;
+            }
+          } catch (_) {}
+          if (st) { st.textContent = '⚠ Не удалось определить координаты'; st.style.color = 'var(--danger)'; }
+        },
+        { timeout: 6000 }
+      );
+      return;
+    }
+
+    if (st) { st.textContent = '⚠ Геолокация недоступна'; st.style.color = 'var(--danger)'; }
   });
 
   async function init() {

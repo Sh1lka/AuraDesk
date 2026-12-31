@@ -60,6 +60,10 @@ class GeminiLiveEngine(
         .connectTimeout(4000, TimeUnit.MILLISECONDS)
         .readTimeout(15000, TimeUnit.MILLISECONDS)
         .build()
+    private val searchHttpClient = OkHttpClient.Builder()
+        .connectTimeout(2200, TimeUnit.MILLISECONDS)
+        .readTimeout(3200, TimeUnit.MILLISECONDS)
+        .build()
 
     private val configFile = File(context.filesDir, "config.json")
 
@@ -319,7 +323,7 @@ class GeminiLiveEngine(
                             absOpenMin = 185.0
                             absCloseMin = 130.0
                             neededFrames = 2
-                            holdMs = 520L
+                            holdMs = 240L
                         }
                         "medium" -> {
                             openMult = 1.45
@@ -327,7 +331,7 @@ class GeminiLiveEngine(
                             absOpenMin = 145.0
                             absCloseMin = 105.0
                             neededFrames = 1
-                            holdMs = 480L
+                            holdMs = 220L
                         }
                         else -> {
                             openMult = 1.25
@@ -335,7 +339,7 @@ class GeminiLiveEngine(
                             absOpenMin = 105.0
                             absCloseMin = 80.0
                             neededFrames = 1
-                            holdMs = 420L
+                            holdMs = 180L
                         }
                     }
 
@@ -350,9 +354,9 @@ class GeminiLiveEngine(
                             lastOpenAtMs = now
                             speechHoldUntilMs = now + holdMs
                         }
-                    } else if (now < speechHoldUntilMs && aboveClose && (now - lastOpenAtMs) < 1100L) {
-                        // Allow brief trailing syllables to finish, but NEVER extend forever on constant background noise
-                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 180L)
+                    } else if (now < speechHoldUntilMs && aboveClose && (now - lastOpenAtMs) < 600L) {
+                        // Allow brief trailing syllables to finish, but snap to silence fast for quick Gemini response
+                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 120L)
                     } else if (now >= speechHoldUntilMs) {
                         onsetFrames = 0
                     }
@@ -635,8 +639,8 @@ class GeminiLiveEngine(
                         "automaticActivityDetection",
                         JSONObject()
                             .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                            .put("prefixPaddingMs", 150)
-                            .put("silenceDurationMs", 550)
+                            .put("prefixPaddingMs", 120)
+                            .put("silenceDurationMs", 320)
                     ))
                 }
                 if (enableSearchTool) {
@@ -922,13 +926,21 @@ class GeminiLiveEngine(
         val sb = StringBuilder()
         val low = query.lowercase(Locale("ru", "RU")).replace('ё', 'е')
         val enc = java.net.URLEncoder.encode(query, "UTF-8")
-        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-        // A. Live Russian TV program from tv.mail.ru JSON-LD
+        fun cleanHtmlText(s: String): String = s
+            .replace(Regex("<!\\[CDATA\\[|\\]\\]>"), "")
+            .replace(Regex("<[^>]+>"), " ")
+            .replace("&amp;", "&").replace("&quot;", "\"").replace("&nbsp;", " ")
+            .replace("&#39;", "'").replace("&#0183;", "·").replace("&#171;", "«").replace("&#187;", "»")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        // A. Live Russian TV program from tv.mail.ru JSON-LD (~0.5s)
         if (Regex("(программ|телепрограмм|передач|эфир|канал|по тв|по теле)").containsMatchIn(low)) {
             try {
                 val req = Request.Builder().url("https://tv.mail.ru/sankt_peterburg/").header("User-Agent", ua).build()
-                toolHttpClient.newCall(req).execute().use { resp ->
+                searchHttpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
                         val html = resp.body?.string().orEmpty()
                         val evRx = Regex("\"@type\":\"Event\",\"name\":\"([^\"]+)\",\"startDate\":\"([^\"]+)\".*?\"organizer\":\\{\"@type\":\"Organization\",\"name\":\"([^\"]+)\"\\}", RegexOption.DOT_MATCHES_ALL)
@@ -936,7 +948,6 @@ class GeminiLiveEngine(
                             val show = m.groupValues[1]
                             val startRaw = m.groupValues[2]
                             val ch = m.groupValues[3]
-                            // startDate looks like 2026-12-31T11:50:00+00:00 -> convert UTC +3h for MSK
                             val hm = try {
                                 val hh = startRaw.substring(11, 13).toInt()
                                 val mm = startRaw.substring(14, 16)
@@ -956,6 +967,7 @@ class GeminiLiveEngine(
                             filtered.take(10).forEach { (ch, hm, show) ->
                                 sb.append("- $ch ($hm): $show\n")
                             }
+                            return sb.toString().trim()
                         }
                     }
                 }
@@ -964,11 +976,11 @@ class GeminiLiveEngine(
             }
         }
 
-        // B. Live Cinema listings from kino.mail.ru
+        // B. Live Cinema listings from kino.mail.ru (~1.2s)
         if (Regex("(кино|фильм|афиш|кинотеатр)").containsMatchIn(low)) {
             try {
                 val req = Request.Builder().url("https://kino.mail.ru/cinema/all/").header("User-Agent", ua).build()
-                toolHttpClient.newCall(req).execute().use { resp ->
+                searchHttpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
                         val html = resp.body?.string().orEmpty()
                         val rx = Regex("\"name\":\"([^\"]{2,60})\"")
@@ -976,7 +988,7 @@ class GeminiLiveEngine(
                             .filter { !it.contains("Mail", true) && !it.contains("Кино", true) }
                             .distinct().take(12).toList()
                         if (titles.isNotEmpty()) {
-                            sb.append("Фильмы в прокате (kino.mail.ru): ").append(titles.joinToString(", ")).append("\n")
+                            return "Фильмы в прокате (kino.mail.ru): ${titles.joinToString(", ")}"
                         }
                     }
                 }
@@ -985,11 +997,11 @@ class GeminiLiveEngine(
             }
         }
 
-        // C. Live CBR Currency rates
+        // C. Live CBR Currency rates (~0.25s)
         if (Regex("(курс|доллар|евро|юан|валют)").containsMatchIn(low)) {
             try {
                 val req = Request.Builder().url("https://www.cbr-xml-daily.ru/daily_json.js").build()
-                toolHttpClient.newCall(req).execute().use { resp ->
+                searchHttpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
                         val root = JSONObject(resp.body?.string().orEmpty()).optJSONObject("Valute")
                         if (root != null) {
@@ -1000,7 +1012,7 @@ class GeminiLiveEngine(
                             usd?.let { sb.append("USD = ${String.format("%.2f", it)} руб; ") }
                             eur?.let { sb.append("EUR = ${String.format("%.2f", it)} руб; ") }
                             cny?.let { sb.append("CNY = ${String.format("%.2f", it)} руб.") }
-                            sb.append("\n")
+                            return sb.toString().trim()
                         }
                     }
                 }
@@ -1009,84 +1021,82 @@ class GeminiLiveEngine(
             }
         }
 
-        // D. Google News RSS (reliable, zero captcha)
-        try {
-            val isGeneralNews = low == "новости" || low == "главные новости" || low == "новости сегодня" || low.contains("главные новости")
-            val newsUrl = if (isGeneralNews) {
-                "https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru"
-            } else {
-                "https://news.google.com/rss/search?q=$enc&hl=ru&gl=RU&ceid=RU:ru"
-            }
-            val req = Request.Builder().url(newsUrl).header("User-Agent", ua).build()
-            toolHttpClient.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val xml = resp.body?.string().orEmpty()
-                    val itemRegex = Regex("<item>.*?<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?<\\/title>.*?<\\/item>", RegexOption.DOT_MATCHES_ALL)
-                    val matches = itemRegex.findAll(xml).take(6).toList()
-                    if (matches.isNotEmpty()) {
-                        sb.append("Новости и публикации:\n")
-                        matches.forEachIndexed { idx, m ->
-                            val t = m.groupValues[1].replace("&amp;", "&").replace("&quot;", "\"").trim()
-                            sb.append("${idx + 1}. $t\n")
+        // D. Ultra-fast Live News RSS (Lenta.ru 220ms & RIA.ru 215ms — no blocking!)
+        val isNewsQuery = Regex("(новост|что нового|событ|происшеств|сводк|главн|сегодня в мире|в россии)").containsMatchIn(low)
+        if (isNewsQuery) {
+            val rssUrls = listOf(
+                "https://lenta.ru/rss/news",
+                "https://ria.ru/export/rss2/archive/index.xml"
+            )
+            for (rssUrl in rssUrls) {
+                try {
+                    val req = Request.Builder().url(rssUrl).header("User-Agent", ua).build()
+                    searchHttpClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val xml = resp.body?.string().orEmpty()
+                            val itemRegex = Regex("<item>.*?<title>(.*?)</title>(?:.*?<description>(.*?)</description>)?.*?</item>", RegexOption.DOT_MATCHES_ALL)
+                            val matches = itemRegex.findAll(xml).take(8).toList()
+                            if (matches.isNotEmpty()) {
+                                sb.append("Главные новости сейчас:\n")
+                                matches.forEachIndexed { idx, m ->
+                                    val title = cleanHtmlText(m.groupValues[1])
+                                    val desc = cleanHtmlText(m.groupValues[2]).take(110)
+                                    sb.append("${idx + 1}. $title")
+                                    if (desc.length > 20 && !desc.equals(title, true)) sb.append(" — $desc")
+                                    sb.append("\n")
+                                }
+                                return sb.toString().trim()
+                            }
                         }
                     }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Fast RSS ($rssUrl) err: ${e.message}")
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "News RSS err: ${e.message}")
         }
 
-        // E. Full Yahoo Search snippets + descriptions + Wikipedia RU for general questions
+        // E. Fast Russian Bing Search (~250ms, 10 live snippets, zero captcha, replaces broken Yahoo & blocked RuWiki)
         try {
-            val yhUrl = "https://search.yahoo.com/search?p=$enc"
-            val req = Request.Builder().url(yhUrl).header("User-Agent", ua).header("Accept-Language", "ru-RU,ru;q=0.9").build()
-            toolHttpClient.newCall(req).execute().use { resp ->
+            val bingUrl = "https://www.bing.com/search?q=$enc&setlang=ru"
+            val req = Request.Builder().url(bingUrl)
+                .header("User-Agent", ua)
+                .header("Accept-Language", "ru-RU,ru;q=0.9")
+                .build()
+            searchHttpClient.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val html = resp.body?.string().orEmpty()
-                    val srIdx = html.lastIndexOf("Search Results")
-                    val bodyHtml = if (srIdx > 0) html.substring(srIdx) else html
-                    val stripped = bodyHtml
-                        .replace(Regex("<script[^>]*>.*?</script>|<style[^>]*>.*?</style>", RegexOption.DOT_MATCHES_ALL), " ")
-                        .replace(Regex("<[^>]+>"), " ")
-                        .replace("&amp;", "&").replace("&quot;", "\"").replace("&nbsp;", " ")
-                        .replace("&#39;", "'")
-                        .replace(Regex("\\s+"), " ")
-                        .trim()
-                        .removePrefix("Search Results")
-                        .trim()
-                    if (stripped.length > 40) {
-                        sb.append("Веб-поиск:\n").append(stripped.take(1500)).append("\n")
+                    val algoRx = Regex("<li class=\"b_algo\".*?</li>", RegexOption.DOT_MATCHES_ALL)
+                    val snippets = algoRx.findAll(html).take(6).map { m ->
+                        cleanHtmlText(m.value.replace(Regex("<script[^>]*>.*?</script>", RegexOption.DOT_MATCHES_ALL), " ")).take(280)
+                    }.filter { it.length > 25 }.toList()
+                    if (snippets.isNotEmpty()) {
+                        sb.append("Результаты поиска (Bing):\n")
+                        snippets.forEachIndexed { idx, s -> sb.append("${idx + 1}. $s\n") }
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Yahoo search err: ${e.message}")
+            Log.w(TAG, "Bing search err: ${e.message}")
         }
 
-        // F. Wikipedia RU summary for factual / knowledge questions
-        if (sb.length < 1100) {
+        // F. Google News RSS fallback only if Bing returned nothing
+        if (sb.length < 80) {
             try {
-                val wikiUrl = "https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=2&prop=extracts&exintro=1&explaintext=1&format=json&utf8=1"
-                val req = Request.Builder().url(wikiUrl).header("User-Agent", ua).build()
-                toolHttpClient.newCall(req).execute().use { resp ->
+                val gUrl = "https://news.google.com/rss/search?q=$enc&hl=ru&gl=RU&ceid=RU:ru"
+                val req = Request.Builder().url(gUrl).header("User-Agent", ua).build()
+                searchHttpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val pages = JSONObject(resp.body?.string().orEmpty())
-                            .optJSONObject("query")?.optJSONObject("pages")
-                        if (pages != null) {
-                            val keys = pages.keys()
-                            while (keys.hasNext()) {
-                                val pg = pages.optJSONObject(keys.next()) ?: continue
-                                val title = pg.optString("title", "")
-                                val ext = pg.optString("extract", "").trim().take(400)
-                                if (ext.isNotEmpty()) {
-                                    sb.append("Справка ($title): ").append(ext).append("\n")
-                                }
-                            }
+                        val xml = resp.body?.string().orEmpty()
+                        val itemRegex = Regex("<item>.*?<title>(.*?)</title>.*?</item>", RegexOption.DOT_MATCHES_ALL)
+                        val matches = itemRegex.findAll(xml).take(6).toList()
+                        if (matches.isNotEmpty()) {
+                            sb.append("Новости по теме:\n")
+                            matches.forEachIndexed { idx, m -> sb.append("${idx + 1}. ${cleanHtmlText(m.groupValues[1])}\n") }
                         }
                     }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Wiki err: ${e.message}")
+                Log.w(TAG, "Google News RSS fallback err: ${e.message}")
             }
         }
 

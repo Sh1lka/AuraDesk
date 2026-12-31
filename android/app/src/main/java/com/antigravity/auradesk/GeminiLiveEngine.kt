@@ -9,7 +9,6 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
@@ -72,8 +71,8 @@ class GeminiLiveEngine(
     @Volatile private var playbackDoneAtMs = 0L
     @Volatile private var modelTurnPending = false
     @Volatile private var followUpDeadlineMs = 0L
-    @Volatile private var ambientRms = 140.0
-    private var agcGain = 2.5
+    @Volatile private var ambientRms = 160.0
+    private var agcGain = 1.0
 
     private val preSetupAudioQueue = ConcurrentLinkedQueue<ByteArray>()
     private val currentReplySb = StringBuilder()
@@ -228,7 +227,7 @@ class GeminiLiveEngine(
 
             val recorder = try {
                 AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     SAMPLE_RATE_IN,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -241,16 +240,12 @@ class GeminiLiveEngine(
 
             var aec: AcousticEchoCanceler? = null
             var ns: NoiseSuppressor? = null
-            var hwAgc: AutomaticGainControl? = null
             try {
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
                 }
                 if (NoiseSuppressor.isAvailable()) {
                     ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
-                }
-                if (AutomaticGainControl.isAvailable()) {
-                    hwAgc = AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
                 }
             } catch (_: Exception) {}
 
@@ -262,7 +257,7 @@ class GeminiLiveEngine(
             val buf = ByteArray(FRAME_BYTES_IN)
             try {
                 recorder.startRecording()
-                Log.i(TAG, "Unified 16kHz AudioRecord loop active (MIC far-field, Vosk=${voskRec != null}, hwAGC=${hwAgc?.enabled}, AEC=${aec?.enabled})")
+                Log.i(TAG, "Unified 16kHz AudioRecord loop active (VOICE_RECOGNITION, Vosk=${voskRec != null}, AEC=${aec?.enabled})")
 
                 while (engineRunning && !Thread.currentThread().isInterrupted) {
                     val n = recorder.read(buf, 0, buf.size)
@@ -270,14 +265,16 @@ class GeminiLiveEngine(
 
                     val now = System.currentTimeMillis()
                     val rawRms = computeRms(buf, n)
-                    // Adaptive far-field software AGC (1.5x..4.5x boost for distant speech)
-                    val targetGain = if (rawRms > ambientRms * 1.25) {
-                        (3400.0 / rawRms.coerceAtLeast(180.0)).coerceIn(1.5, 4.5)
+                    // Gentle speech-only gain (1.0x during silence so Gemini VAD detects end-of-speech cleanly, up to 2.2x during speech)
+                    val targetGain = if (rawRms > ambientRms * 1.4) {
+                        (2600.0 / rawRms.coerceAtLeast(250.0)).coerceIn(1.2, 2.2)
                     } else {
-                        2.4
+                        1.0
                     }
-                    agcGain = agcGain * 0.7 + targetGain * 0.3
-                    applyGainInPlace(buf, n, agcGain)
+                    agcGain = agcGain * 0.65 + targetGain * 0.35
+                    if (agcGain > 1.05) {
+                        applyGainInPlace(buf, n, agcGain)
+                    }
 
                     if (!inLiveMode) {
                         // Smoothly track room ambient noise floor while idle
@@ -299,8 +296,7 @@ class GeminiLiveEngine(
                         // LIVE MODE: Check follow-up silence deadline when not playing audio
                         val isPlaying = now < playbackDoneAtMs + 220L
                         if (!isPlaying && !modelTurnPending && followUpDeadlineMs > 0L) {
-                            // If user's voice energy rises above room noise floor (even from afar), extend deadline
-                            val speechThreshold = (ambientRms * 1.85).coerceIn(220.0, 1400.0)
+                            val speechThreshold = (ambientRms * 2.2).coerceIn(320.0, 1600.0)
                             if (rawRms > speechThreshold) {
                                 followUpDeadlineMs = maxOf(followUpDeadlineMs, now + 4500L)
                             } else if (now > followUpDeadlineMs) {
@@ -329,7 +325,6 @@ class GeminiLiveEngine(
                 try { voskRec?.close() } catch (_: Exception) {}
                 try { aec?.release() } catch (_: Exception) {}
                 try { ns?.release() } catch (_: Exception) {}
-                try { hwAgc?.release() } catch (_: Exception) {}
                 try { recorder.stop(); recorder.release() } catch (_: Exception) {}
             }
         }, "AuraVoiceEngine").apply { start() }

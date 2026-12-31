@@ -820,27 +820,57 @@ class GeminiLiveEngine(
             Log.w(TAG, "News RSS err: ${e.message}")
         }
 
-        // E. Yahoo Search fallback for general web queries (zero captcha)
-        if (sb.length < 180) {
+        // E. Full Yahoo Search snippets + descriptions + Wikipedia RU for general questions
+        try {
+            val yhUrl = "https://search.yahoo.com/search?p=$enc"
+            val req = Request.Builder().url(yhUrl).header("User-Agent", ua).header("Accept-Language", "ru-RU,ru;q=0.9").build()
+            toolHttpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val html = resp.body?.string().orEmpty()
+                    val srIdx = html.lastIndexOf("Search Results")
+                    val bodyHtml = if (srIdx > 0) html.substring(srIdx) else html
+                    val stripped = bodyHtml
+                        .replace(Regex("<script[^>]*>.*?</script>|<style[^>]*>.*?</style>", RegexOption.DOT_MATCHES_ALL), " ")
+                        .replace(Regex("<[^>]+>"), " ")
+                        .replace("&amp;", "&").replace("&quot;", "\"").replace("&nbsp;", " ")
+                        .replace("&#39;", "'")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .removePrefix("Search Results")
+                        .trim()
+                    if (stripped.length > 40) {
+                        sb.append("Веб-поиск:\n").append(stripped.take(1500)).append("\n")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Yahoo search err: ${e.message}")
+        }
+
+        // F. Wikipedia RU summary for factual / knowledge questions
+        if (sb.length < 1100) {
             try {
-                val yhUrl = "https://search.yahoo.com/search?p=$enc"
-                val req = Request.Builder().url(yhUrl).header("User-Agent", ua).header("Accept-Language", "ru-RU,ru;q=0.9").build()
+                val wikiUrl = "https://ru.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=2&prop=extracts&exintro=1&explaintext=1&format=json&utf8=1"
+                val req = Request.Builder().url(wikiUrl).header("User-Agent", ua).build()
                 toolHttpClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val html = resp.body?.string().orEmpty()
-                        val h3Rx = Regex("<h3[^>]*>.*?<a[^>]*>(.*?)</a>.*?</h3>", RegexOption.DOT_MATCHES_ALL)
-                        val titles = h3Rx.findAll(html)
-                            .map { it.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim() }
-                            .filter { it.length > 6 }
-                            .take(5).toList()
-                        if (titles.isNotEmpty()) {
-                            sb.append("Результаты веб-поиска:\n")
-                            titles.forEachIndexed { i, t -> sb.append("${i + 1}. $t\n") }
+                        val pages = JSONObject(resp.body?.string().orEmpty())
+                            .optJSONObject("query")?.optJSONObject("pages")
+                        if (pages != null) {
+                            val keys = pages.keys()
+                            while (keys.hasNext()) {
+                                val pg = pages.optJSONObject(keys.next()) ?: continue
+                                val title = pg.optString("title", "")
+                                val ext = pg.optString("extract", "").trim().take(400)
+                                if (ext.isNotEmpty()) {
+                                    sb.append("Справка ($title): ").append(ext).append("\n")
+                                }
+                            }
                         }
                     }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Yahoo search err: ${e.message}")
+                Log.w(TAG, "Wiki err: ${e.message}")
             }
         }
 

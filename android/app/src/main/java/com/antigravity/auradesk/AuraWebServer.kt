@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class AuraWebServer(private val context: Context, private val port: Int = 8787) {
     companion object {
-        const val APP_VERSION = "1.0.11"
+        const val APP_VERSION = "1.0.12"
         const val GITHUB_REPO = "Sh1lka/AuraDesk"
         private const val TUYA_CLIENT_ID = "HA_3y9q4ak7g4ephrvke"
         private const val TUYA_LOGIN_BASE = "https://apigw.iotbing.com"

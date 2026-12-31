@@ -78,8 +78,9 @@ class GeminiLiveEngine(
     @Volatile private var pendingToolCalls = 0
     @Volatile private var toolResponsePendingModel = false
     @Volatile private var followUpDeadlineMs = 0L
-    @Volatile private var ambientRms = 160.0
-    private var agcGain = 1.0
+    @Volatile private var ambientRms = 140.0
+    private var agcGain = 2.2
+    private var speechHoldUntilMs = 0L
 
     private val preSetupAudioQueue = ConcurrentLinkedQueue<ByteArray>()
     private val currentReplySb = StringBuilder()
@@ -234,7 +235,7 @@ class GeminiLiveEngine(
 
             val recorder = try {
                 AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.MIC,
                     SAMPLE_RATE_IN,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
@@ -264,7 +265,7 @@ class GeminiLiveEngine(
             val buf = ByteArray(FRAME_BYTES_IN)
             try {
                 recorder.startRecording()
-                Log.i(TAG, "Unified 16kHz AudioRecord loop active (VOICE_RECOGNITION, Vosk=${voskRec != null}, AEC=${aec?.enabled})")
+                Log.i(TAG, "Unified 16kHz AudioRecord loop active (MIC far-field + noise-gated AGC, Vosk=${voskRec != null}, AEC=${aec?.enabled})")
 
                 while (engineRunning && !Thread.currentThread().isInterrupted) {
                     val n = recorder.read(buf, 0, buf.size)
@@ -272,20 +273,26 @@ class GeminiLiveEngine(
 
                     val now = System.currentTimeMillis()
                     val rawRms = computeRms(buf, n)
-                    // Gentle speech-only gain (1.0x during silence so Gemini VAD detects end-of-speech cleanly, up to 2.2x during speech)
-                    val targetGain = if (rawRms > ambientRms * 1.4) {
-                        (2600.0 / rawRms.coerceAtLeast(250.0)).coerceIn(1.2, 2.2)
-                    } else {
-                        1.0
+                    val isSpeechFrame = rawRms > ambientRms * 1.24
+                    if (isSpeechFrame) {
+                        speechHoldUntilMs = now + 260L
                     }
-                    agcGain = agcGain * 0.65 + targetGain * 0.35
-                    if (agcGain > 1.05) {
-                        applyGainInPlace(buf, n, agcGain)
-                    }
+                    val speechActive = isSpeechFrame || now < speechHoldUntilMs
 
                     if (!inLiveMode) {
-                        // Smoothly track room ambient noise floor while idle
-                        ambientRms = ambientRms * 0.985 + rawRms * 0.015
+                        // Track noise floor only during quiet frames so distant speech doesn't skew baseline
+                        if (!speechActive) {
+                            ambientRms = ambientRms * 0.985 + rawRms * 0.015
+                        }
+                        // Far-field boost (2.2x..4.8x) for local Vosk wake-word detection across the room
+                        val targetGain = if (speechActive) {
+                            (3600.0 / rawRms.coerceAtLeast(140.0)).coerceIn(2.4, 4.8)
+                        } else {
+                            2.2
+                        }
+                        agcGain = agcGain * 0.6 + targetGain * 0.4
+                        applyGainInPlace(buf, n, agcGain)
+
                         if (!wakeEnabled || voskRec == null) continue
 
                         val isFinal = voskRec!!.acceptWaveForm(buf, n)
@@ -303,7 +310,7 @@ class GeminiLiveEngine(
                         // LIVE MODE: Check follow-up silence deadline when not playing audio and no tool call pending
                         val isPlaying = now < playbackDoneAtMs + 220L
                         if (!isPlaying && !modelTurnPending && pendingToolCalls == 0 && !toolResponsePendingModel && followUpDeadlineMs > 0L) {
-                            val speechThreshold = (ambientRms * 2.2).coerceIn(320.0, 1600.0)
+                            val speechThreshold = (ambientRms * 1.85).coerceIn(220.0, 1400.0)
                             if (rawRms > speechThreshold) {
                                 followUpDeadlineMs = maxOf(followUpDeadlineMs, now + 4500L)
                             } else if (now > followUpDeadlineMs) {
@@ -315,6 +322,16 @@ class GeminiLiveEngine(
 
                         // Gate mic while speaker is actively playing Gemini's voice to prevent self-echo interruption
                         if (isPlaying) continue
+
+                        // Noise-gated AGC for Gemini Live:
+                        // Boost speech up to 3.6x for distant voices, while attenuating silence to 0.45x so server VAD reacts fast!
+                        val liveTargetGain = if (speechActive) {
+                            (3200.0 / rawRms.coerceAtLeast(150.0)).coerceIn(1.8, 3.6)
+                        } else {
+                            0.45
+                        }
+                        agcGain = agcGain * 0.6 + liveTargetGain * 0.4
+                        applyGainInPlace(buf, n, agcGain)
 
                         val chunk = buf.copyOf(n)
                         if (!wsSetupReady) {

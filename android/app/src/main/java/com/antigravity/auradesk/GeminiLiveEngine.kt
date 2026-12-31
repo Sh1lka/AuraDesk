@@ -85,7 +85,10 @@ class GeminiLiveEngine(
     private var hpPrevIn = 0.0
     private var hpPrevOut = 0.0
     private var onsetFrames = 0
+    private var lastOpenAtMs = 0L
     private var liveGateOpen = false
+    private var modelPendingSinceMs = 0L
+    @Volatile private var resetVoskRequested = false
     private val preRollFrames = ArrayDeque<ByteArray>()
 
     private val preSetupAudioQueue = ConcurrentLinkedQueue<ByteArray>()
@@ -97,7 +100,7 @@ class GeminiLiveEngine(
         Regex("(?:^|\\s)(?:гемени|джемини|жемини|гемини|гимини|джимини|джимми|gemini)\\s+(?:привет|слушай)", RegexOption.IGNORE_CASE)
     )
 
-    private val stopRegex = Regex("^(?:стоп|хватит|отмена|всё|все|достаточно|закройся|спасибо\\s+всё|спасибо\\s+все|отбой)[.!?]*$", RegexOption.IGNORE_CASE)
+    private val stopRegex = Regex("(?:^|\\s)(?:стоп|хватит|отмена|отбой|достаточно|закройся|замолчи|молчи|прекрати|выключись|тишина|спасибо\\s+(?:всё|все|достаточно|хватит))[.!?,…\\s]*$", RegexOption.IGNORE_CASE)
 
     fun start() {
         if (engineRunning) return
@@ -289,10 +292,14 @@ class GeminiLiveEngine(
                 while (engineRunning && !Thread.currentThread().isInterrupted) {
                     val n = recorder.read(buf, 0, buf.size)
                     if (n <= 0) continue
+                    if (resetVoskRequested) {
+                        resetVoskRequested = false
+                        try { voskRec?.reset() } catch (_: Exception) {}
+                    }
 
                     val filterMode = tvNoiseFilter
                     if (filterMode != "off") {
-                        // Cut <175Hz TV rumble / speaker boom before RMS & transmission
+                        // Cut <95Hz speaker boom without dulling voice clarity
                         applyHighPassInPlace(buf, n)
                     }
 
@@ -307,28 +314,28 @@ class GeminiLiveEngine(
                     val holdMs: Long
                     when (filterMode) {
                         "strong" -> {
-                            openMult = 1.55
-                            closeMult = 1.22
-                            absOpenMin = 175.0
-                            absCloseMin = 105.0
+                            openMult = 1.65
+                            closeMult = 1.32
+                            absOpenMin = 185.0
+                            absCloseMin = 130.0
                             neededFrames = 2
-                            holdMs = 780L
+                            holdMs = 520L
                         }
                         "medium" -> {
-                            openMult = 1.38
-                            closeMult = 1.15
-                            absOpenMin = 135.0
-                            absCloseMin = 85.0
+                            openMult = 1.45
+                            closeMult = 1.22
+                            absOpenMin = 145.0
+                            absCloseMin = 105.0
                             neededFrames = 1
-                            holdMs = 720L
+                            holdMs = 480L
                         }
                         else -> {
-                            openMult = 1.20
-                            closeMult = 1.08
-                            absOpenMin = 95.0
-                            absCloseMin = 65.0
+                            openMult = 1.25
+                            closeMult = 1.10
+                            absOpenMin = 105.0
+                            absCloseMin = 80.0
                             neededFrames = 1
-                            holdMs = 600L
+                            holdMs = 420L
                         }
                     }
 
@@ -340,22 +347,26 @@ class GeminiLiveEngine(
                     if (aboveOpen) {
                         onsetFrames = (onsetFrames + 1).coerceAtMost(10)
                         if (onsetFrames >= neededFrames) {
+                            lastOpenAtMs = now
                             speechHoldUntilMs = now + holdMs
                         }
-                    } else if (now < speechHoldUntilMs && aboveClose) {
-                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 320L)
+                    } else if (now < speechHoldUntilMs && aboveClose && (now - lastOpenAtMs) < 1100L) {
+                        // Allow brief trailing syllables to finish, but NEVER extend forever on constant background noise
+                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 180L)
                     } else if (now >= speechHoldUntilMs) {
                         onsetFrames = 0
                     }
 
                     val speechActive = (onsetFrames >= neededFrames) || (now < speechHoldUntilMs)
 
-                    // Adaptive room/TV noise floor tracking only when user speech gate is closed
-                    if (!speechActive && !aboveOpen) {
+                    // Adaptive room/TV noise floor tracking when not strongly spiking
+                    if (!aboveOpen) {
                         ambientRms = if (rawRms < ambientRms) {
-                            (ambientRms * 0.95 + rawRms * 0.05).coerceAtLeast(65.0)
+                            (ambientRms * 0.94 + rawRms * 0.06).coerceAtLeast(65.0)
+                        } else if (!speechActive) {
+                            (ambientRms * 0.98 + rawRms * 0.02).coerceAtMost(650.0)
                         } else {
-                            (ambientRms * 0.982 + rawRms * 0.018).coerceAtMost(650.0)
+                            ambientRms
                         }
                     }
 
@@ -385,11 +396,22 @@ class GeminiLiveEngine(
                             }
                         }
                     } else {
-                        // LIVE MODE: Close after inactivity; extend window ONLY on verified speech above TV floor
+                        // Safety watchdog: never get stuck forever in modelTurnPending / toolResponsePendingModel
+                        if ((modelTurnPending || toolResponsePendingModel) && modelPendingSinceMs > 0L &&
+                            (now - modelPendingSinceMs) > 18000L && now > playbackDoneAtMs + 1500L && pendingToolCalls == 0
+                        ) {
+                            Log.w(TAG, "Watchdog: resetting stalled modelTurnPending state")
+                            modelTurnPending = false
+                            toolResponsePendingModel = false
+                            modelPendingSinceMs = 0L
+                            followUpDeadlineMs = now + 2500L
+                        }
+
+                        // LIVE MODE: Close automatically after silence; extend ONLY on true aboveOpen speech (NOT constant room noise)
                         val isPlaying = now < playbackDoneAtMs + 280L
                         if (!isPlaying && !modelTurnPending && pendingToolCalls == 0 && !toolResponsePendingModel && followUpDeadlineMs > 0L) {
-                            if (speechActive && aboveClose) {
-                                followUpDeadlineMs = maxOf(followUpDeadlineMs, now + 4500L)
+                            if (aboveOpen && onsetFrames >= neededFrames) {
+                                followUpDeadlineMs = maxOf(followUpDeadlineMs, now + 4800L)
                             } else if (now > followUpDeadlineMs) {
                                 Log.i(TAG, "Smart-speaker silence window expired -> closing Live session")
                                 closeLiveSession(toIdle = true)
@@ -397,13 +419,46 @@ class GeminiLiveEngine(
                             }
                         }
 
-                        // Gate mic while speaker is actively playing Gemini's voice to prevent self-echo interruption
+                        // Gate mic while speaker is actively playing Gemini's voice to prevent self-echo,
+                        // BUT still allow loud local "стоп" / "хватит" barge-in through AEC + Vosk!
                         if (isPlaying) {
                             liveGateOpen = false
                             onsetFrames = 0
                             speechHoldUntilMs = 0L
                             preRollFrames.clear()
+                            if (voskRec != null && rawRms > maxOf(ambientRms * 2.0, 360.0)) {
+                                val bargeProbe = buf.copyOf(n)
+                                applyGainInPlace(bargeProbe, n, 2.2)
+                                val isBargeFinal = voskRec!!.acceptWaveForm(bargeProbe, n)
+                                val bJson = if (isBargeFinal) voskRec!!.result else voskRec!!.partialResult
+                                val bObj = if (!bJson.isNullOrEmpty()) try { JSONObject(bJson) } catch (_: Exception) { null } else null
+                                val bText = (if (isBargeFinal) bObj?.optString("text") else bObj?.optString("partial"))?.trim().orEmpty()
+                                if (bText.isNotEmpty() && stopRegex.containsMatchIn(bText)) {
+                                    Log.i(TAG, "INSTANT BARGE-IN STOP while speaking! text='$bText'")
+                                    voskRec!!.reset()
+                                    closeLiveSession(toIdle = true)
+                                    continue
+                                }
+                            }
                             continue
+                        }
+
+                        // Local offline Vosk check for instant "стоп" / "хватит" (~50ms reaction like real smart speakers!)
+                        if (voskRec != null) {
+                            val stopProbe = buf.copyOf(n)
+                            applyGainInPlace(stopProbe, n, 2.8)
+                            val isStopFinal = voskRec!!.acceptWaveForm(stopProbe, n)
+                            val stopJson = if (isStopFinal) voskRec!!.result else voskRec!!.partialResult
+                            if (!stopJson.isNullOrEmpty()) {
+                                val obj = try { JSONObject(stopJson) } catch (_: Exception) { null }
+                                val spoken = (if (isStopFinal) obj?.optString("text") else obj?.optString("partial"))?.trim().orEmpty()
+                                if (spoken.isNotEmpty() && stopRegex.containsMatchIn(spoken)) {
+                                    Log.i(TAG, "INSTANT LOCAL STOP! text='$spoken'")
+                                    voskRec!!.reset()
+                                    closeLiveSession(toIdle = true)
+                                    continue
+                                }
+                            }
                         }
 
                         if (!speechActive) {
@@ -509,7 +564,10 @@ class GeminiLiveEngine(
         wsSetupReady = false
         liveGateOpen = false
         onsetFrames = 0
+        lastOpenAtMs = 0L
+        modelPendingSinceMs = 0L
         speechHoldUntilMs = 0L
+        resetVoskRequested = true
         preRollFrames.clear()
         modelTurnPending = false
         pendingToolCalls = 0
@@ -517,8 +575,8 @@ class GeminiLiveEngine(
         preSetupAudioQueue.clear()
         currentReplySb.setLength(0)
         currentUserSb.setLength(0)
-        // Initial 8s window for user to ask their first question after hearing the chime
-        followUpDeadlineMs = System.currentTimeMillis() + 8000L
+        // Initial 6s window for user to ask their first question after hearing the chime
+        followUpDeadlineMs = System.currentTimeMillis() + 6000L
 
         playSoftWakePop()
         notifyUi("listening", "Слушаю…", "")
@@ -710,9 +768,9 @@ class GeminiLiveEngine(
             Log.i(TAG, "User speech: '$inTr'")
             currentUserSb.append(inTr)
             val userSoFar = currentUserSb.toString().trim()
-            followUpDeadlineMs = System.currentTimeMillis() + 8000L
-            if (stopRegex.matches(userSoFar)) {
-                Log.i(TAG, "Stop command detected: '$userSoFar'")
+            followUpDeadlineMs = System.currentTimeMillis() + 6500L
+            if (stopRegex.containsMatchIn(userSoFar)) {
+                Log.i(TAG, "Cloud stop command detected: '$userSoFar'")
                 closeLiveSession(toIdle = true)
                 return
             }
@@ -726,6 +784,7 @@ class GeminiLiveEngine(
         if (outTr.isNotEmpty()) {
             if (!modelTurnPending || toolResponsePendingModel) {
                 modelTurnPending = true
+                modelPendingSinceMs = System.currentTimeMillis()
                 toolResponsePendingModel = false
                 currentReplySb.setLength(0)
             }
@@ -738,6 +797,7 @@ class GeminiLiveEngine(
         if (parts != null) {
             if (!modelTurnPending || toolResponsePendingModel) {
                 modelTurnPending = true
+                modelPendingSinceMs = System.currentTimeMillis()
                 toolResponsePendingModel = false
                 currentReplySb.setLength(0)
             }
@@ -790,8 +850,10 @@ class GeminiLiveEngine(
             mainHandler.postDelayed({
                 if (!inLiveMode) return@postDelayed
                 modelTurnPending = false
+                modelPendingSinceMs = 0L
                 if (continuous) {
                     followUpDeadlineMs = System.currentTimeMillis() + 4500L
+                    resetVoskRequested = true
                     notifyUi("listening", "Слушаю…", replySnapshot)
                 } else {
                     closeLiveSession(toIdle = false)
@@ -807,6 +869,7 @@ class GeminiLiveEngine(
     private fun handleToolCalls(fcs: JSONArray) {
         pendingToolCalls++
         modelTurnPending = true
+        modelPendingSinceMs = System.currentTimeMillis()
         toolResponsePendingModel = true
         followUpDeadlineMs = System.currentTimeMillis() + 20000L
         notifyUi("thinking", "Выполняю запрос…", currentReplySb.toString().trim())
@@ -1100,9 +1163,15 @@ class GeminiLiveEngine(
         inLiveMode = false
         wsSetupReady = false
         modelTurnPending = false
+        modelPendingSinceMs = 0L
         pendingToolCalls = 0
         toolResponsePendingModel = false
         followUpDeadlineMs = 0L
+        liveGateOpen = false
+        onsetFrames = 0
+        speechHoldUntilMs = 0L
+        resetVoskRequested = true
+        preRollFrames.clear()
         preSetupAudioQueue.clear()
         val ws = webSocket
         webSocket = null

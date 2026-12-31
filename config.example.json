@@ -78,6 +78,11 @@
     "voice": "Aoede",
     "continuousDialog": true
   },
+  "unihome": {
+    "enabled": true,
+    "url": "http://127.0.0.1:8788",
+    "token": ""
+  },
   "updates": {
     "repo": "Sh1lka/AuraDesk",
     "token": ""

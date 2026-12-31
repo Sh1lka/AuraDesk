@@ -8,6 +8,7 @@
     weatherAlerts: { enabled: true, showUpcomingPrecip: false },
     radar: { enabled: true, onlyMyRegion: true, myRegion: '', showWhenClear: false, alertRadiusKm: 250, pollIntervalSec: 60, soundEnabled: false, uavSound: 'tactical-ping', missileSound: 'air-raid', soundVolume: 0.7, soundCooldownMin: 5 },
     gemini: { enabled: true, wakeWordEnabled: true, speakReplies: true, apiKey: '', model: 'gemini-3.8-live', voice: 'Aoede', continuousDialog: true },
+    unihome: { enabled: true, url: 'http://127.0.0.1:8788', token: '' },
     updates: { repo: 'Sh1lka/AuraDesk', token: '' }
   };
 
@@ -216,6 +217,12 @@
     bindValue('geminiVoice', () => cfg.gemini.voice, (v) => (cfg.gemini.voice = v));
     bindValue('geminiApiKey', () => cfg.gemini.apiKey, (v) => (cfg.gemini.apiKey = v.trim()));
     bindValue('geminiModel', () => cfg.gemini.model, (v) => (cfg.gemini.model = v));
+
+    // UniHome Smart-Home Bridge
+    if (!cfg.unihome) cfg.unihome = { ...DEFAULT_CONFIG.unihome };
+    bindValue('unihomeEnabled', () => cfg.unihome.enabled !== false, (v) => (cfg.unihome.enabled = v));
+    bindValue('unihomeUrl', () => cfg.unihome.url || 'http://127.0.0.1:8788', (v) => (cfg.unihome.url = v.trim()));
+    bindValue('unihomeToken', () => cfg.unihome.token || '', (v) => (cfg.unihome.token = v.trim()));
 
     // Updates (OTA)
     if (!cfg.updates) cfg.updates = { ...DEFAULT_CONFIG.updates };
@@ -639,7 +646,29 @@
 
   document.getElementById('tuyaLogoutBtn')?.addEventListener('click', async () => {
     await fetch('/api/tuya/logout', { method: 'POST' }).catch(() => {});
-    refreshTuyaStatus();
+    document.getElementById('testUniHomeBtn')?.addEventListener('click', async () => {
+    const st = document.getElementById('unihomeStatusText');
+    const url = (cfg.unihome?.url || 'http://127.0.0.1:8788').trim();
+    const tok = (cfg.unihome?.token || '').trim();
+    if (st) { st.textContent = 'Проверка связи с UniHome…'; st.style.color = 'var(--muted)'; }
+    try {
+      const qs = new URLSearchParams({ url, token: tok });
+      const r = await fetch('/api/unihome/test?' + qs.toString(), { cache: 'no-store' });
+      const d = await r.json();
+      if (d.ok) {
+        if (st) {
+          st.textContent = `✓ Подключено к UniHome v${d.version || ''} (${d.devicesCount || 0} устр., ${d.scenariosCount || 0} сцен.)`;
+          st.style.color = 'var(--success)';
+        }
+      } else {
+        throw new Error(d.error || 'Нет ответа от UniHome');
+      }
+    } catch (err) {
+      if (st) { st.textContent = '⚠ ' + err.message; st.style.color = 'var(--danger)'; }
+    }
+  });
+
+  refreshTuyaStatus();
   });
 
   // Test Gemini voice button (authentic Gemini 3.8 TTS voices)
@@ -741,6 +770,28 @@
     }
   });
 
+  document.getElementById('testUniHomeBtn')?.addEventListener('click', async () => {
+    const st = document.getElementById('unihomeStatusText');
+    const url = (cfg.unihome?.url || 'http://127.0.0.1:8788').trim();
+    const tok = (cfg.unihome?.token || '').trim();
+    if (st) { st.textContent = 'Проверка связи с UniHome…'; st.style.color = 'var(--muted)'; }
+    try {
+      const qs = new URLSearchParams({ url, token: tok });
+      const r = await fetch('/api/unihome/test?' + qs.toString(), { cache: 'no-store' });
+      const d = await r.json();
+      if (d.ok) {
+        if (st) {
+          st.textContent = `✓ Подключено к UniHome v${d.version || ''} (${d.devicesCount || 0} устр., ${d.scenariosCount || 0} сцен.)`;
+          st.style.color = 'var(--success)';
+        }
+      } else {
+        throw new Error(d.error || 'Нет ответа от UniHome');
+      }
+    } catch (err) {
+      if (st) { st.textContent = '⚠ ' + err.message; st.style.color = 'var(--danger)'; }
+    }
+  });
+
   refreshTuyaStatus();
 
   // Detect geolocation
@@ -790,6 +841,7 @@
           weatherAlerts: { ...DEFAULT_CONFIG.weatherAlerts, ...(loaded.weatherAlerts || {}) },
           radar: { ...DEFAULT_CONFIG.radar, ...(loaded.radar || {}) },
           gemini: { ...DEFAULT_CONFIG.gemini, ...(loaded.gemini || {}) },
+          unihome: { ...DEFAULT_CONFIG.unihome, ...(loaded.unihome || {}) },
           updates: { ...DEFAULT_CONFIG.updates, ...(loaded.updates || {}) }
         };
       }

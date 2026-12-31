@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class AuraWebServer(private val context: Context, private val port: Int = 8787) {
     companion object {
-        const val APP_VERSION = "1.0.6"
+        const val APP_VERSION = "1.0.7"
         const val GITHUB_REPO = "Sh1lka/AuraDesk"
         private const val TUYA_CLIENT_ID = "HA_3y9q4ak7g4ephrvke"
         private const val TUYA_LOGIN_BASE = "https://apigw.iotbing.com"
@@ -192,6 +192,7 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                     "/api/tuya/qr" -> handleTuyaQr(out, parseQuery(queryStr))
                     "/api/tuya/poll" -> handleTuyaPoll(out, parseQuery(queryStr))
                     "/api/sensor" -> handleSensor(out, parseQuery(queryStr))
+                    "/api/unihome/test" -> handleUniHomeTest(out, parseQuery(queryStr))
                     else -> serveStatic(out, path)
                 }
             } catch (_: java.net.SocketTimeoutException) {
@@ -249,6 +250,19 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
             }
         } catch (_: Exception) {}
         return null
+    }
+
+    private fun handleUniHomeTest(out: java.io.OutputStream, qs: Map<String, String>) {
+        val uhCfg = readConfig().optJSONObject("unihome") ?: JSONObject()
+        val baseUrl = (qs["url"] ?: uhCfg.optString("url", "http://127.0.0.1:8788")).trim().trimEnd('/')
+        val token = (qs["token"] ?: uhCfg.optString("token", "")).trim()
+        val headers = if (token.isNotEmpty()) mapOf("X-UniHome-Token" to token) else emptyMap()
+        try {
+            val raw = httpRequest("$baseUrl/api/unihome/ping", "GET", headers, null, 4000)
+            sendJsonRaw(out, 200, raw)
+        } catch (e: Exception) {
+            sendJson(out, 200, JSONObject().put("ok", false).put("error", e.message ?: "Нет связи с UniHome ($baseUrl)"))
+        }
     }
 
     private fun getUpdateRepo(): String {

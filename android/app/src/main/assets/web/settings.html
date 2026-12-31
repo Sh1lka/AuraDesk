@@ -833,6 +833,28 @@
           <span id="geminiModelStatus" style="font-size:0.75rem;color:var(--muted);"></span>
         </div>
         <div class="test-box">Ассистент знает текущую температуру дома, погоду на улице и статус угроз с радара. При первом использовании на смартфоне разрешите доступ к микрофону в браузере.</div>
+
+        <div style="border-top:1px solid var(--panel-border);padding-top:14px;display:flex;flex-direction:column;gap:12px;">
+          <strong style="font-size:0.9rem;">🏠 Умный дом UniHome (управление голосом как Алиса)</strong>
+          <div class="toggle-row">
+            <span>Разрешить Gemini управлять устройствами и сценариями UniHome</span>
+            <input type="checkbox" id="unihomeEnabled">
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="unihomeUrl">Адрес моста UniHome (порт 8788)</label>
+              <input type="text" id="unihomeUrl" placeholder="http://127.0.0.1:8788 или http://192.168.1.X:8788">
+            </div>
+            <div class="field">
+              <label for="unihomeToken">PIN / Токен моста (если задан)</label>
+              <input type="password" id="unihomeToken" placeholder="Необязательно">
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" id="testUniHomeBtn">🔌 Проверить связь с UniHome</button>
+            <span id="unihomeStatusText" style="font-size:0.8rem;color:var(--muted);"></span>
+          </div>
+        </div>
       </section>
     </div>
 

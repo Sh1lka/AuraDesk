@@ -16,8 +16,10 @@ import android.os.Looper
 import android.os.Process
 import android.util.Base64
 import android.util.Log
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -436,8 +438,49 @@ class GeminiLiveEngine(
                             )
                             .put("required", JSONArray().put("query"))
                         )
+                    val fnSmartControl = JSONObject()
+                        .put("name", "smart_home_control")
+                        .put("description", "Control smart home devices and scenarios in UniHome (lights, sockets, AC, boiler, vacuum, TV, speakers, Yandex Alice scenarios) across Наш дом, Дача, Мама.")
+                        .put("parameters", JSONObject()
+                            .put("type", "OBJECT")
+                            .put("properties", JSONObject()
+                                .put("action", JSONObject()
+                                    .put("type", "STRING")
+                                    .put("description", "One of: turn_on, turn_off, set_temperature, set_brightness, set_volume, run_scenario, status")
+                                )
+                                .put("target", JSONObject()
+                                    .put("type", "STRING")
+                                    .put("description", "Device name, room, category or scenario name in Russian, e.g. 'свет на кухне', 'кондиционер', 'я ушёл'")
+                                )
+                                .put("value", JSONObject()
+                                    .put("type", "STRING")
+                                    .put("description", "Optional numeric value for temperature (C), brightness (%), or volume (%)")
+                                )
+                                .put("home", JSONObject()
+                                    .put("type", "STRING")
+                                    .put("description", "Optional home filter: 'Наш дом', 'Дача', or 'Мама'")
+                                )
+                            )
+                            .put("required", JSONArray().put("action").put("target"))
+                        )
+                    val fnSmartDevices = JSONObject()
+                        .put("name", "smart_home_devices")
+                        .put("description", "List all smart home devices, their online/on/off states, room temperatures, and available scenarios from UniHome.")
+                        .put("parameters", JSONObject()
+                            .put("type", "OBJECT")
+                            .put("properties", JSONObject()
+                                .put("query", JSONObject()
+                                    .put("type", "STRING")
+                                    .put("description", "Optional room or device filter, or empty string")
+                                )
+                            )
+                        )
+                    val decls = JSONArray()
+                        .put(fnSearch)
+                        .put(fnSmartControl)
+                        .put(fnSmartDevices)
                     setupInner.put("tools", JSONArray().put(
-                        JSONObject().put("functionDeclarations", JSONArray().put(fnSearch))
+                        JSONObject().put("functionDeclarations", decls)
                     ))
                 }
                 val setupObj = JSONObject().put("setup", setupInner)
@@ -606,9 +649,21 @@ class GeminiLiveEngine(
                 val fc = fcs.getJSONObject(i)
                 val id = fc.optString("id", "")
                 val name = fc.optString("name", "web_search")
-                val query = fc.optJSONObject("args")?.optString("query", "").orEmpty().trim()
-                Log.i(TAG, "ToolCall $name(id=$id, query='$query')")
-                val resultText = if (query.isNotEmpty()) executeWebSearch(query) else "Пустой поисковый запрос."
+                val args = fc.optJSONObject("args") ?: JSONObject()
+                Log.i(TAG, "ToolCall $name(id=$id, args=$args)")
+                val resultText = when (name) {
+                    "smart_home_control" -> executeSmartHomeControl(
+                        action = args.optString("action", "status"),
+                        target = args.optString("target", ""),
+                        value = args.optString("value", ""),
+                        home = args.optString("home", "")
+                    )
+                    "smart_home_devices" -> executeSmartHomeDevices()
+                    else -> {
+                        val query = args.optString("query", "").trim()
+                        if (query.isNotEmpty()) executeWebSearch(query) else "Пустой поисковый запрос."
+                    }
+                }
                 responses.put(
                     JSONObject()
                         .put("id", id)
@@ -691,6 +746,56 @@ class GeminiLiveEngine(
 
         val out = sb.toString().trim()
         return if (out.isNotEmpty()) out else "По запросу «$query» не удалось получить результаты."
+    }
+
+    private fun readUniHomeConfig(): Triple<Boolean, String, String> {
+        return try {
+            val root = JSONObject(configFile.readText(Charsets.UTF_8))
+            val uh = root.optJSONObject("unihome") ?: JSONObject()
+            val enabled = uh.optBoolean("enabled", true)
+            val url = uh.optString("url", "http://127.0.0.1:8788").trim().trimEnd('/').ifEmpty { "http://127.0.0.1:8788" }
+            val token = uh.optString("token", "").trim()
+            Triple(enabled, url, token)
+        } catch (_: Exception) {
+            Triple(true, "http://127.0.0.1:8788", "")
+        }
+    }
+
+    private fun executeSmartHomeControl(action: String, target: String, value: String, home: String): String {
+        val (enabled, baseUrl, token) = readUniHomeConfig()
+        if (!enabled) return "Интеграция с UniHome отключена в настройках."
+        return try {
+            val bodyJson = JSONObject()
+                .put("action", action)
+                .put("target", target)
+                .put("value", value)
+                .put("home", home)
+            val body = bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+            val reqB = Request.Builder().url("$baseUrl/api/unihome/command").post(body)
+            if (token.isNotEmpty()) reqB.header("X-UniHome-Token", token)
+            httpClient.newCall(reqB.build()).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                val obj = try { JSONObject(txt) } catch (_: Exception) { null }
+                obj?.optString("message", "").orEmpty().ifBlank { "Ответ UniHome: HTTP ${resp.code}" }
+            }
+        } catch (e: Exception) {
+            "Не удалось подключиться к UniHome по адресу $baseUrl (${e.message}). Проверьте, что UniHome запущен и мост включён."
+        }
+    }
+
+    private fun executeSmartHomeDevices(): String {
+        val (enabled, baseUrl, token) = readUniHomeConfig()
+        if (!enabled) return "Интеграция с UniHome отключена в настройках."
+        return try {
+            val reqB = Request.Builder().url("$baseUrl/api/unihome/devices").get()
+            if (token.isNotEmpty()) reqB.header("X-UniHome-Token", token)
+            httpClient.newCall(reqB.build()).execute().use { resp ->
+                if (!resp.isSuccessful) return "Ошибка UniHome: HTTP ${resp.code}"
+                resp.body?.string().orEmpty().take(12000)
+            }
+        } catch (e: Exception) {
+            "Не удалось получить список устройств из UniHome ($baseUrl): ${e.message}"
+        }
     }
 
     fun closeLiveSession(toIdle: Boolean = true) {

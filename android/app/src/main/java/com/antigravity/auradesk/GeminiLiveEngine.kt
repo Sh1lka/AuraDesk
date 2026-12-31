@@ -50,10 +50,15 @@ class GeminiLiveEngine(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val playExecutor = Executors.newSingleThreadExecutor()
+    private val toolExecutor = Executors.newCachedThreadPool()
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+    private val toolHttpClient = OkHttpClient.Builder()
+        .connectTimeout(3500, TimeUnit.MILLISECONDS)
+        .readTimeout(7000, TimeUnit.MILLISECONDS)
         .build()
 
     private val configFile = File(context.filesDir, "config.json")
@@ -70,6 +75,8 @@ class GeminiLiveEngine(
     private var wakeChimeTrack: AudioTrack? = null
     @Volatile private var playbackDoneAtMs = 0L
     @Volatile private var modelTurnPending = false
+    @Volatile private var pendingToolCalls = 0
+    @Volatile private var toolResponsePendingModel = false
     @Volatile private var followUpDeadlineMs = 0L
     @Volatile private var ambientRms = 160.0
     private var agcGain = 1.0
@@ -293,9 +300,9 @@ class GeminiLiveEngine(
                             }
                         }
                     } else {
-                        // LIVE MODE: Check follow-up silence deadline when not playing audio
+                        // LIVE MODE: Check follow-up silence deadline when not playing audio and no tool call pending
                         val isPlaying = now < playbackDoneAtMs + 220L
-                        if (!isPlaying && !modelTurnPending && followUpDeadlineMs > 0L) {
+                        if (!isPlaying && !modelTurnPending && pendingToolCalls == 0 && !toolResponsePendingModel && followUpDeadlineMs > 0L) {
                             val speechThreshold = (ambientRms * 2.2).coerceIn(320.0, 1600.0)
                             if (rawRms > speechThreshold) {
                                 followUpDeadlineMs = maxOf(followUpDeadlineMs, now + 4500L)
@@ -361,6 +368,8 @@ class GeminiLiveEngine(
         inLiveMode = true
         wsSetupReady = false
         modelTurnPending = false
+        pendingToolCalls = 0
+        toolResponsePendingModel = false
         preSetupAudioQueue.clear()
         currentReplySb.setLength(0)
         currentUserSb.setLength(0)
@@ -562,8 +571,9 @@ class GeminiLiveEngine(
         // Output transcription (live subtitles as Gemini speaks!)
         val outTr = sc.optJSONObject("outputTranscription")?.optString("text", "").orEmpty()
         if (outTr.isNotEmpty()) {
-            if (!modelTurnPending) {
+            if (!modelTurnPending || toolResponsePendingModel) {
                 modelTurnPending = true
+                toolResponsePendingModel = false
                 currentReplySb.setLength(0)
             }
             currentReplySb.append(outTr)
@@ -573,8 +583,9 @@ class GeminiLiveEngine(
         // Streaming 24kHz PCM audio chunks from Gemini Live!
         val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
         if (parts != null) {
-            if (!modelTurnPending) {
+            if (!modelTurnPending || toolResponsePendingModel) {
                 modelTurnPending = true
+                toolResponsePendingModel = false
                 currentReplySb.setLength(0)
             }
             for (i in 0 until parts.length()) {
@@ -605,8 +616,13 @@ class GeminiLiveEngine(
             }
         }
 
-        // Turn completed! Flush hardware stream buffer & schedule transition when speaker finishes
+        // Turn completed! Ignore premature turnComplete emitted alongside a toolCall before toolResponse audio arrives
         if (sc.optBoolean("turnComplete", false)) {
+            if (pendingToolCalls > 0 || (toolResponsePendingModel && currentReplySb.isEmpty())) {
+                Log.i(TAG, "Ignoring pre-toolResponse turnComplete (pendingTools=$pendingToolCalls)")
+                followUpDeadlineMs = System.currentTimeMillis() + 18000L
+                return
+            }
             Log.i(TAG, "Gemini Live turnComplete: reply='${currentReplySb.toString().trim()}'")
             playExecutor.execute {
                 val tr = audioTrack ?: return@execute
@@ -636,68 +652,160 @@ class GeminiLiveEngine(
     }
 
     private fun handleToolCalls(fcs: JSONArray) {
+        pendingToolCalls++
         modelTurnPending = true
-        notifyUi("thinking", "Ищу в интернете…", currentReplySb.toString().trim())
-        playExecutor.execute {
-            val responses = JSONArray()
-            for (i in 0 until fcs.length()) {
-                val fc = fcs.getJSONObject(i)
-                val id = fc.optString("id", "")
-                val name = fc.optString("name", "web_search")
-                val args = fc.optJSONObject("args") ?: JSONObject()
-                Log.i(TAG, "ToolCall $name(id=$id, args=$args)")
-                val resultText = when (name) {
-                    "smart_home_control" -> executeSmartHomeControl(
-                        action = args.optString("action", "status"),
-                        target = args.optString("target", ""),
-                        value = args.optString("value", ""),
-                        home = args.optString("home", "")
-                    )
-                    "smart_home_devices" -> executeSmartHomeDevices()
-                    else -> {
-                        val query = args.optString("query", "").trim()
-                        if (query.isNotEmpty()) executeWebSearch(query) else "Пустой поисковый запрос."
+        toolResponsePendingModel = true
+        followUpDeadlineMs = System.currentTimeMillis() + 20000L
+        notifyUi("thinking", "Выполняю запрос…", currentReplySb.toString().trim())
+        toolExecutor.execute {
+            try {
+                val responses = JSONArray()
+                for (i in 0 until fcs.length()) {
+                    val fc = fcs.getJSONObject(i)
+                    val id = fc.optString("id", "")
+                    val name = fc.optString("name", "web_search")
+                    val args = fc.optJSONObject("args") ?: JSONObject()
+                    Log.i(TAG, "ToolCall $name(id=$id, args=$args)")
+                    val resultText = when (name) {
+                        "smart_home_control" -> executeSmartHomeControl(
+                            action = args.optString("action", "status"),
+                            target = args.optString("target", ""),
+                            value = args.optString("value", ""),
+                            home = args.optString("home", "")
+                        )
+                        "smart_home_devices" -> executeSmartHomeDevices()
+                        else -> {
+                            val query = args.optString("query", "").trim()
+                            if (query.isNotEmpty()) executeWebSearch(query) else "Пустой поисковый запрос."
+                        }
                     }
+                    Log.i(TAG, "ToolCall result (${resultText.length} chars): ${resultText.take(160)}")
+                    responses.put(
+                        JSONObject()
+                            .put("id", id)
+                            .put("name", name)
+                            .put("response", JSONObject().put("result", resultText))
+                    )
                 }
-                responses.put(
-                    JSONObject()
-                        .put("id", id)
-                        .put("name", name)
-                        .put("response", JSONObject().put("result", resultText))
+                val payload = JSONObject().put(
+                    "toolResponse",
+                    JSONObject().put("functionResponses", responses)
                 )
-            }
-            val payload = JSONObject().put(
-                "toolResponse",
-                JSONObject().put("functionResponses", responses)
-            )
-            if (inLiveMode) {
-                webSocket?.send(payload.toString())
+                followUpDeadlineMs = System.currentTimeMillis() + 15000L
+                if (inLiveMode) {
+                    webSocket?.send(payload.toString())
+                    Log.i(TAG, "Sent toolResponse to Gemini Live")
+                }
+            } finally {
+                pendingToolCalls = (pendingToolCalls - 1).coerceAtLeast(0)
             }
         }
     }
 
     private fun executeWebSearch(query: String): String {
         val sb = StringBuilder()
+        val low = query.lowercase(Locale("ru", "RU")).replace('ё', 'е')
         val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        val ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-        // 1. Google News RSS (fast, clean, current news & events in Russian)
-        try {
-            val isGeneralNews = query.lowercase(Locale("ru", "RU")).let {
-                it == "новости" || it == "главные новости" || it == "новости сегодня"
+        // A. Live Russian TV program from tv.mail.ru JSON-LD
+        if (Regex("(программ|телепрограмм|передач|эфир|канал|по тв|по теле)").containsMatchIn(low)) {
+            try {
+                val req = Request.Builder().url("https://tv.mail.ru/sankt_peterburg/").header("User-Agent", ua).build()
+                toolHttpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val html = resp.body?.string().orEmpty()
+                        val evRx = Regex("\"@type\":\"Event\",\"name\":\"([^\"]+)\",\"startDate\":\"([^\"]+)\".*?\"organizer\":\\{\"@type\":\"Organization\",\"name\":\"([^\"]+)\"\\}", RegexOption.DOT_MATCHES_ALL)
+                        val events = evRx.findAll(html).map { m ->
+                            val show = m.groupValues[1]
+                            val startRaw = m.groupValues[2]
+                            val ch = m.groupValues[3]
+                            // startDate looks like 2026-12-31T11:50:00+00:00 -> convert UTC +3h for MSK
+                            val hm = try {
+                                val hh = startRaw.substring(11, 13).toInt()
+                                val mm = startRaw.substring(14, 16)
+                                String.format("%02d:%s", (hh + 3) % 24, mm)
+                            } catch (_: Exception) { startRaw.take(16) }
+                            Triple(ch, hm, show)
+                        }.toList()
+
+                        val channelTerms = listOf("первый", "россия", "нтв", "тнт", "стс", "рен", "матч", "пятниц", "домашн", "звезд", "карусель", "культура", "тв-3", "тв3", "спас")
+                        val askedCh = channelTerms.firstOrNull { low.contains(it) }
+                        val filtered = if (askedCh != null) {
+                            events.filter { it.first.lowercase().contains(askedCh) }
+                        } else events
+
+                        if (filtered.isNotEmpty()) {
+                            sb.append("Телепрограмма на сегодня (tv.mail.ru):\n")
+                            filtered.take(10).forEach { (ch, hm, show) ->
+                                sb.append("- $ch ($hm): $show\n")
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "TV schedule err: ${e.message}")
             }
+        }
+
+        // B. Live Cinema listings from kino.mail.ru
+        if (Regex("(кино|фильм|афиш|кинотеатр)").containsMatchIn(low)) {
+            try {
+                val req = Request.Builder().url("https://kino.mail.ru/cinema/all/").header("User-Agent", ua).build()
+                toolHttpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val html = resp.body?.string().orEmpty()
+                        val rx = Regex("\"name\":\"([^\"]{2,60})\"")
+                        val titles = rx.findAll(html).map { it.groupValues[1] }
+                            .filter { !it.contains("Mail", true) && !it.contains("Кино", true) }
+                            .distinct().take(12).toList()
+                        if (titles.isNotEmpty()) {
+                            sb.append("Фильмы в прокате (kino.mail.ru): ").append(titles.joinToString(", ")).append("\n")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Kino err: ${e.message}")
+            }
+        }
+
+        // C. Live CBR Currency rates
+        if (Regex("(курс|доллар|евро|юан|валют)").containsMatchIn(low)) {
+            try {
+                val req = Request.Builder().url("https://www.cbr-xml-daily.ru/daily_json.js").build()
+                toolHttpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val root = JSONObject(resp.body?.string().orEmpty()).optJSONObject("Valute")
+                        if (root != null) {
+                            val usd = root.optJSONObject("USD")?.optDouble("Value")
+                            val eur = root.optJSONObject("EUR")?.optDouble("Value")
+                            val cny = root.optJSONObject("CNY")?.optDouble("Value")
+                            sb.append("Курсы ЦБ РФ: ")
+                            usd?.let { sb.append("USD = ${String.format("%.2f", it)} руб; ") }
+                            eur?.let { sb.append("EUR = ${String.format("%.2f", it)} руб; ") }
+                            cny?.let { sb.append("CNY = ${String.format("%.2f", it)} руб.") }
+                            sb.append("\n")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "CBR err: ${e.message}")
+            }
+        }
+
+        // D. Google News RSS (reliable, zero captcha)
+        try {
+            val isGeneralNews = low == "новости" || low == "главные новости" || low == "новости сегодня" || low.contains("главные новости")
             val newsUrl = if (isGeneralNews) {
                 "https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru"
             } else {
                 "https://news.google.com/rss/search?q=$enc&hl=ru&gl=RU&ceid=RU:ru"
             }
-            val req = Request.Builder()
-                .url(newsUrl)
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36")
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
+            val req = Request.Builder().url(newsUrl).header("User-Agent", ua).build()
+            toolHttpClient.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val xml = resp.body?.string().orEmpty()
-                    val itemRegex = Regex("<item>.*?<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?<\\/title>.*?(?:<pubDate>(.*?)<\\/pubDate>)?.*?<\\/item>", RegexOption.DOT_MATCHES_ALL)
+                    val itemRegex = Regex("<item>.*?<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?<\\/title>.*?<\\/item>", RegexOption.DOT_MATCHES_ALL)
                     val matches = itemRegex.findAll(xml).take(6).toList()
                     if (matches.isNotEmpty()) {
                         sb.append("Новости и публикации:\n")
@@ -709,38 +817,35 @@ class GeminiLiveEngine(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "News RSS search err: ${e.message}")
+            Log.w(TAG, "News RSS err: ${e.message}")
         }
 
-        // 2. DuckDuckGo HTML search for general queries (cinema, schedules, facts, etc.)
-        try {
-            val ddgUrl = "https://html.duckduckgo.com/html/?q=$enc"
-            val req = Request.Builder()
-                .url(ddgUrl)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val html = resp.body?.string().orEmpty()
-                    val titleRx = Regex("class=\"result__a\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                    val snipRx = Regex("class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                    val titles = titleRx.findAll(html).map { it.groupValues[1].replace(Regex("<[^>]+>"), "").trim() }.take(5).toList()
-                    val snips = snipRx.findAll(html).map { it.groupValues[1].replace(Regex("<[^>]+>"), "").trim() }.take(5).toList()
-                    if (titles.isNotEmpty()) {
-                        sb.append("\nРезультаты веб-поиска:\n")
-                        for (i in titles.indices) {
-                            val s = snips.getOrNull(i).orEmpty()
-                            sb.append("${i + 1}. ${titles[i]}${if (s.isNotEmpty()) " — $s" else ""}\n")
+        // E. Yahoo Search fallback for general web queries (zero captcha)
+        if (sb.length < 180) {
+            try {
+                val yhUrl = "https://search.yahoo.com/search?p=$enc"
+                val req = Request.Builder().url(yhUrl).header("User-Agent", ua).header("Accept-Language", "ru-RU,ru;q=0.9").build()
+                toolHttpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val html = resp.body?.string().orEmpty()
+                        val h3Rx = Regex("<h3[^>]*>.*?<a[^>]*>(.*?)</a>.*?</h3>", RegexOption.DOT_MATCHES_ALL)
+                        val titles = h3Rx.findAll(html)
+                            .map { it.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim() }
+                            .filter { it.length > 6 }
+                            .take(5).toList()
+                        if (titles.isNotEmpty()) {
+                            sb.append("Результаты веб-поиска:\n")
+                            titles.forEachIndexed { i, t -> sb.append("${i + 1}. $t\n") }
                         }
                     }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Yahoo search err: ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "DDG search err: ${e.message}")
         }
 
         val out = sb.toString().trim()
-        return if (out.isNotEmpty()) out else "По запросу «$query» не удалось получить результаты."
+        return if (out.isNotEmpty()) out else "По запросу «$query» не удалось найти актуальные данные."
     }
 
     private fun readUniHomeConfig(): Triple<Boolean, String, String> {
@@ -759,44 +864,61 @@ class GeminiLiveEngine(
     private fun executeSmartHomeControl(action: String, target: String, value: String, home: String): String {
         val (enabled, baseUrl, token) = readUniHomeConfig()
         if (!enabled) return "Интеграция с UniHome отключена в настройках."
-        return try {
-            val bodyJson = JSONObject()
-                .put("action", action)
-                .put("target", target)
-                .put("value", value)
-                .put("home", home)
-            val body = bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-            val reqB = Request.Builder().url("$baseUrl/api/unihome/command").post(body)
-            if (token.isNotEmpty()) reqB.header("X-UniHome-Token", token)
-            httpClient.newCall(reqB.build()).execute().use { resp ->
-                val txt = resp.body?.string().orEmpty()
-                val obj = try { JSONObject(txt) } catch (_: Exception) { null }
-                obj?.optString("message", "").orEmpty().ifBlank { "Ответ UniHome: HTTP ${resp.code}" }
+        val bodyJson = JSONObject()
+            .put("action", action)
+            .put("target", target)
+            .put("value", value)
+            .put("home", home)
+        val candidates = listOf(baseUrl, "http://127.0.0.1:8788").distinct()
+        var lastErr = ""
+        for (url in candidates) {
+            try {
+                val body = bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val reqB = Request.Builder().url("$url/api/unihome/command").post(body)
+                if (token.isNotEmpty()) reqB.header("X-UniHome-Token", token)
+                toolHttpClient.newCall(reqB.build()).execute().use { resp ->
+                    val txt = resp.body?.string().orEmpty()
+                    val obj = try { JSONObject(txt) } catch (_: Exception) { null }
+                    return obj?.optString("message", "").orEmpty().ifBlank { "Ответ UniHome: HTTP ${resp.code}" }
+                }
+            } catch (e: Exception) {
+                lastErr = e.message ?: "timeout"
             }
-        } catch (e: Exception) {
-            "Не удалось подключиться к UniHome по адресу $baseUrl (${e.message}). Проверьте, что UniHome запущен и мост включён."
         }
+        return "Не удалось подключиться к UniHome по адресу $baseUrl ($lastErr). Откройте UniHome или оставьте службу моста активной."
     }
 
     private fun executeSmartHomeDevices(): String {
         val (enabled, baseUrl, token) = readUniHomeConfig()
         if (!enabled) return "Интеграция с UniHome отключена в настройках."
-        return try {
-            val reqB = Request.Builder().url("$baseUrl/api/unihome/devices").get()
-            if (token.isNotEmpty()) reqB.header("X-UniHome-Token", token)
-            httpClient.newCall(reqB.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return "Ошибка UniHome: HTTP ${resp.code}"
-                resp.body?.string().orEmpty().take(12000)
+        val candidates = listOf(baseUrl, "http://127.0.0.1:8788").distinct()
+        var lastErr = ""
+        for (url in candidates) {
+            try {
+                val reqB = Request.Builder().url("$url/api/unihome/devices").get()
+                if (token.isNotEmpty()) reqB.header("X-UniHome-Token", token)
+                val resBody: String? = toolHttpClient.newCall(reqB.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastErr = "HTTP ${resp.code}"
+                        null
+                    } else {
+                        resp.body?.string().orEmpty().take(12000)
+                    }
+                }
+                if (resBody != null) return resBody
+            } catch (e: Exception) {
+                lastErr = e.message ?: "timeout"
             }
-        } catch (e: Exception) {
-            "Не удалось получить список устройств из UniHome ($baseUrl): ${e.message}"
         }
+        return "Не удалось получить список устройств из UniHome ($baseUrl): $lastErr"
     }
 
     fun closeLiveSession(toIdle: Boolean = true) {
         inLiveMode = false
         wsSetupReady = false
         modelTurnPending = false
+        pendingToolCalls = 0
+        toolResponsePendingModel = false
         followUpDeadlineMs = 0L
         preSetupAudioQueue.clear()
         val ws = webSocket

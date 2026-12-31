@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bgGrad" x1="11%" y1="9%" x2="89%" y2="91%">
+      <stop offset="0%" stop-color="#090E1A"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <radialGradient id="glowGrad" cx="50%" cy="46%" r="42%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#8B5CF6" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="22%" y1="22%" x2="78%" y2="78%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#D96570"/>
+    </linearGradient>
+    <linearGradient id="arcGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="sparkleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="50%" stop-color="#C084FC"/>
+      <stop offset="100%" stop-color="#F472B6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle background matching Android adaptive icon -->
+  <rect x="4" y="4" width="100" height="100" rx="26" fill="url(#bgGrad)"/>
+  <circle cx="54" cy="50" r="44" fill="url(#glowGrad)"/>
+
+  <!-- Clock bezel ring -->
+  <circle cx="54" cy="54" r="32" fill="#0B1120" fill-opacity="0.65" stroke="url(#ringGrad)" stroke-width="5"/>
+
+  <!-- Warm indoor/weather arc -->
+  <path d="M32 71 A26 26 0 0 0 76 71" fill="none" stroke="url(#arcGrad)" stroke-width="3.2" stroke-linecap="round"/>
+
+  <!-- Subtle hour ticks -->
+  <path d="M54 27 V31.5 M54 76.5 V81 M27 54 H31.5 M76.5 54 H81" stroke="#CBD5E1" stroke-opacity="0.6" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!-- Clock hands (10:10) -->
+  <path d="M40.5 44.5 L54 54 L69.5 43.5" fill="none" stroke="#F8FAFC" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="54" cy="54" r="3.8" fill="#38BDF8"/>
+
+  <!-- Gemini 4-point sparkle -->
+  <path d="M77 20 C77.9 26.5 81.2 29.8 88 30.8 C81.2 31.8 77.9 35.1 77 41.6 C76.1 35.1 72.8 31.8 66 30.8 C72.8 29.8 76.1 26.5 77 20 Z" fill="url(#sparkleGrad)"/>
+</svg>

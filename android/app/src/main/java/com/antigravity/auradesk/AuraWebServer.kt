@@ -37,11 +37,18 @@ import javax.crypto.spec.SecretKeySpec
 
 class AuraWebServer(private val context: Context, private val port: Int = 8787) {
     companion object {
-        const val APP_VERSION = "1.0.13"
+        const val APP_VERSION = "1.0.18"
         const val GITHUB_REPO = "Sh1lka/AuraDesk"
         private const val TUYA_CLIENT_ID = "HA_3y9q4ak7g4ephrvke"
         private const val TUYA_LOGIN_BASE = "https://apigw.iotbing.com"
         private const val NONCE_CHARS = "ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678"
+    }
+
+    private fun getInstalledVersion(): String = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            ?.takeIf { it.isNotBlank() } ?: APP_VERSION
+    } catch (_: Exception) {
+        APP_VERSION
     }
 
     private val executor = Executors.newCachedThreadPool()
@@ -153,7 +160,7 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                 } else ByteArray(0)
 
                 when (path) {
-                    "/api/version" -> sendJson(out, 200, JSONObject().put("version", APP_VERSION).put("repo", getUpdateRepo()))
+                    "/api/version" -> sendJson(out, 200, JSONObject().put("version", getInstalledVersion()).put("repo", getUpdateRepo()))
                     "/api/network" -> sendJson(out, 200, getNetworkInfo())
                     "/api/update-check" -> sendJson(out, 200, checkGithubUpdate(parseQuery(queryStr)))
                     "/api/update-status" -> sendJson(out, 200, OtaUpdater.getStatusJson())
@@ -395,8 +402,9 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                 null
             )
             val rel = JSONObject(raw)
+            val currentVer = getInstalledVersion()
             val latest = rel.optString("tag_name", "").trim().trimStart('v', 'V')
-            val hasUpdate = compareVersions(latest, APP_VERSION) > 0
+            val hasUpdate = compareVersions(latest, currentVer) > 0
             var apkUrl = ""
             var apkName = ""
             var apkSize = 0L
@@ -417,7 +425,7 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                 .put("ok", true)
                 .put("repo", repo)
                 .put("hasToken", token.isNotEmpty())
-                .put("currentVersion", APP_VERSION)
+                .put("currentVersion", currentVer)
                 .put("latestVersion", latest)
                 .put("updateAvailable", hasUpdate)
                 .put("releaseUrl", rel.optString("html_url", ""))
@@ -428,7 +436,7 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
             JSONObject()
                 .put("ok", false)
                 .put("repo", repo)
-                .put("currentVersion", APP_VERSION)
+                .put("currentVersion", getInstalledVersion())
                 .put("updateAvailable", false)
                 .put("error", e.message)
         }

@@ -1462,6 +1462,66 @@
       if (document.visibilityState === 'visible') requestWakeLock();
     });
   }
+
+  // Automatic OTA update indicator right on the clock screen
+  const otaBannerBtn = document.getElementById('otaBannerBtn');
+  const otaBannerText = document.getElementById('otaBannerText');
+  let screenLatestApkUrl = '';
+  let screenOtaTimer = null;
+
+  async function checkScreenOtaUpdate() {
+    if (!otaBannerBtn || !otaBannerText) return;
+    try {
+      const qs = new URLSearchParams();
+      if (config.updates?.repo) qs.set('repo', config.updates.repo);
+      if (config.updates?.token) qs.set('token', config.updates.token);
+      const r = await fetch('/api/update-check?' + qs.toString(), { cache: 'no-store' });
+      const d = await r.json();
+      if (d.ok && d.updateAvailable) {
+        screenLatestApkUrl = d.apkUrl || '';
+        otaBannerText.textContent = `⬆ Доступна v${d.latestVersion}`;
+        otaBannerBtn.hidden = false;
+      } else {
+        otaBannerBtn.hidden = true;
+      }
+    } catch (_) {}
+  }
+
+  if (otaBannerBtn) {
+    otaBannerBtn.addEventListener('click', async () => {
+      if (!screenLatestApkUrl) {
+        location.href = 'settings.html';
+        return;
+      }
+      if (otaBannerText) otaBannerText.textContent = '⬇ Подготовка загрузки…';
+      try {
+        const r = await fetch('/api/update-install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apkUrl: screenLatestApkUrl, token: config.updates?.token || '' })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Ошибка OTA');
+        if (screenOtaTimer) clearInterval(screenOtaTimer);
+        screenOtaTimer = setInterval(async () => {
+          try {
+            const sr = await fetch('/api/update-status', { cache: 'no-store' });
+            const st = await sr.json();
+            if (otaBannerText && st.message) otaBannerText.textContent = `📲 ${st.message}`;
+            if (st.state === 'error' || st.state === 'confirm_required' || st.state === 'permission_required' || st.state === 'idle') {
+              clearInterval(screenOtaTimer);
+              screenOtaTimer = null;
+            }
+          } catch (_) {}
+        }, 800);
+      } catch (e) {
+        if (otaBannerText) otaBannerText.textContent = '⚠ ' + (e.message || 'Ошибка');
+      }
+    });
+    setTimeout(checkScreenOtaUpdate, 4000);
+    setInterval(checkScreenOtaUpdate, 20 * 60 * 1000);
+  }
+
   setInterval(updateClock, 250);
   setInterval(applyNightDim, 30000);
 })();

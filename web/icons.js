@@ -212,16 +212,18 @@
     return `
       <svg viewBox="0 0 64 64" class="${cls}" aria-hidden="true">
         ${pulseRing}
-        <g class="anim-missile-body" transform="rotate(45 32 32)">
-          <!-- Rocket body -->
-          <path d="M32 10 C37 18, 37 28, 36 39 H28 C27 28, 27 18, 32 10 Z" fill="${color}"/>
-          <!-- Nose cone -->
-          <path d="M32 10 C34.5 14, 35.5 17, 36 20 H28 C28.5 17, 29.5 14, 32 10 Z" fill="#fef08a" opacity="0.85"/>
-          <!-- Fins -->
-          <path d="M28 31 L21 40 L28 39 Z" fill="${color}"/>
-          <path d="M36 31 L43 40 L36 39 Z" fill="${color}"/>
-          <!-- Exhaust flame -->
-          <path d="M29 40 Q32 52 35 40 Z" fill="${isDanger ? '#fde047' : color}" class="anim-missile-flame" style="transform-origin:32px 40px"/>
+        <g transform="rotate(45 32 32)">
+          <g class="anim-missile-body">
+            <!-- Rocket body -->
+            <path d="M32 11 C36.5 18, 36.5 28, 35.5 38 H28.5 C27.5 28, 27.5 18, 32 11 Z" fill="${color}"/>
+            <!-- Nose cone -->
+            <path d="M32 11 C34.2 14.5, 35.2 17.5, 35.6 20 H28.4 C28.8 17.5, 29.8 14.5, 32 11 Z" fill="#fef08a" opacity="0.88"/>
+            <!-- Fins -->
+            <path d="M28.5 30 L22 39 L28.5 38 Z" fill="${color}"/>
+            <path d="M35.5 30 L42 39 L35.5 38 Z" fill="${color}"/>
+            <!-- Exhaust flame -->
+            <path d="M29.2 39 Q32 50 34.8 39 Z" fill="${isDanger ? '#fde047' : color}" class="anim-missile-flame" style="transform-origin:32px 39px"/>
+          </g>
         </g>
       </svg>
     `;
@@ -242,12 +244,110 @@
     `;
   }
 
+  function getWeatherAlertSvg(category = 'fog', severity = 1, animated = true) {
+    const cls = animated ? 'win11-alert-svg animated' : 'win11-alert-svg static';
+    const cat = String(category || 'fog').toLowerCase();
+
+    if (cat === 'precip') {
+      return `
+        <svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" fill="rgba(56,189,248,0.2)" stroke="#38bdf8" stroke-width="1.6"/>
+          <path d="M12 6.5 C12 6.5 7.8 11.4 7.8 14.2 A4.2 4.2 0 0 0 16.2 14.2 C16.2 11.4 12 6.5 12 6.5 Z" fill="#38bdf8" class="anim-sun-core"/>
+        </svg>
+      `;
+    }
+
+    const triColor = severity >= 3 ? '#e81123' : (severity === 2 ? '#ff8c00' : '#ffd400');
+    const fg = severity >= 3 ? '#ffffff' : '#261e08';
+    let glyph = '';
+
+    switch (cat) {
+      case 'wind':
+        glyph = `
+          <g class="anim-fog" stroke="${fg}" stroke-width="1.4" stroke-linecap="round" fill="none">
+            <path d="M7.6 13.2 H13.8 A1.2 1.2 0 1 0 12.6 12"/>
+            <path d="M7.0 15.6 H16.0 A1.1 1.1 0 1 0 14.9 14.5"/>
+            <path d="M8.4 17.9 H13.3 A0.9 0.9 0 1 1 12.4 18.8"/>
+          </g>`;
+        break;
+      case 'thunder':
+        glyph = `<polygon points="12.8,9.4 9.5,14.5 12.0,14.5 11.0,19.1 15.1,13.5 12.3,13.5" fill="${fg}" class="anim-lightning"/>`;
+        break;
+      case 'hail':
+        glyph = `
+          <polygon points="12.6,9.1 9.8,13.6 11.9,13.6 11.1,17.0 14.6,12.6 12.2,12.6" fill="${fg}" class="anim-lightning"/>
+          <circle cx="8.4" cy="17.6" r="1.0" fill="${fg}" class="anim-snow s1"/>
+          <circle cx="12.0" cy="18.3" r="1.0" fill="${fg}" class="anim-snow s2"/>
+          <circle cx="15.5" cy="17.6" r="1.0" fill="${fg}" class="anim-snow s3"/>`;
+        break;
+      case 'snow':
+        glyph = `
+          <g class="anim-sun-rays" style="transform-origin:12px 14.6px" stroke="${fg}" stroke-width="1.45" stroke-linecap="round">
+            <line x1="12" y1="10.7" x2="12" y2="18.5"/>
+            <line x1="8.6" y1="12.65" x2="15.4" y2="16.55"/>
+            <line x1="15.4" y1="12.65" x2="8.6" y2="16.55"/>
+          </g>`;
+        break;
+      case 'rain':
+        glyph = `
+          <g stroke="${fg}" stroke-width="1.45" stroke-linecap="round">
+            <line x1="9.4" y1="12.2" x2="8.2" y2="17.6" class="anim-rain d1"/>
+            <line x1="12.4" y1="11.4" x2="11.2" y2="18.2" class="anim-rain d2"/>
+            <line x1="15.4" y1="12.4" x2="14.2" y2="17.6" class="anim-rain d3"/>
+          </g>`;
+        break;
+      case 'ice':
+        glyph = `
+          <g stroke="${fg}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="miter" fill="none">
+            <polygon points="12.0,9.6 15.2,14.2 12.0,18.8 8.8,14.2"/>
+            <line x1="12.0" y1="11.8" x2="12.0" y2="16.6"/>
+            <line x1="10.3" y1="14.2" x2="13.7" y2="14.2"/>
+          </g>`;
+        break;
+      case 'heat':
+        glyph = `
+          <line x1="10.4" y1="10.2" x2="10.4" y2="16.2" stroke="${fg}" stroke-width="2.0" stroke-linecap="round"/>
+          <circle cx="10.4" cy="16.9" r="1.9" fill="${fg}"/>
+          <circle cx="14.6" cy="12.8" r="1.4" fill="${fg}" class="anim-sun-core"/>
+          <g stroke="${fg}" stroke-width="1.1" stroke-linecap="round">
+            <line x1="14.6" y1="10.0" x2="14.6" y2="10.8"/>
+            <line x1="14.6" y1="14.8" x2="14.6" y2="15.6"/>
+            <line x1="16.6" y1="12.8" x2="17.4" y2="12.8"/>
+          </g>`;
+        break;
+      case 'cold':
+        glyph = `
+          <line x1="10.2" y1="10.4" x2="10.2" y2="16.2" stroke="${fg}" stroke-width="1.7" stroke-linecap="round"/>
+          <circle cx="10.2" cy="16.9" r="1.8" fill="${fg}"/>
+          <g stroke="${fg}" stroke-width="1.15" stroke-linecap="round">
+            <line x1="14.6" y1="11.2" x2="14.6" y2="15.2"/>
+            <line x1="12.6" y1="13.2" x2="16.6" y2="13.2"/>
+          </g>`;
+        break;
+      case 'fog':
+      default:
+        glyph = `
+          <path d="M8.5 14.3 A2.2 2.2 0 0 1 10.3 11.4 A2.4 2.4 0 0 1 14.5 12.1 A1.6 1.6 0 0 1 15.6 14.3 Z" fill="${fg}"/>
+          <line x1="7.4" y1="16.2" x2="16.6" y2="16.2" stroke="${fg}" stroke-width="1.45" stroke-linecap="round" class="anim-fog f1"/>
+          <line x1="8.0" y1="18.2" x2="16.0" y2="18.2" stroke="${fg}" stroke-width="1.45" stroke-linecap="round" class="anim-fog f2"/>`;
+        break;
+    }
+
+    return `
+      <svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">
+        <polygon points="12,3.3 21.2,19.6 2.8,19.6" fill="${triColor}" stroke="${triColor}" stroke-width="3.1" stroke-linejoin="round"/>
+        ${glyph}
+      </svg>
+    `;
+  }
+
   global.WeatherIcons = {
     getWmoInfo,
     getWeatherSvg,
     getIndoorSvg,
     getUavThreatSvg,
     getMissileThreatSvg,
-    getGeminiSparkleSvg
+    getGeminiSparkleSvg,
+    getWeatherAlertSvg
   };
 })(window);

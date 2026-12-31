@@ -1,12 +1,14 @@
 (function () {
   const DEFAULT_CONFIG = {
     clock: { format24h: true, showSeconds: true, blinkColon: true, showDate: true, showWeekday: true, fontFamily: 'Outfit', clockScale: 1.0 },
-    layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, burnInProtection: true, nightDimEnabled: false, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.45 },
+    layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, burnInProtection: true, nightAutoMode: 'off', nightTemplate: 'ambient', nightTheme: 'amoled', nightDimEnabled: false, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.65 },
     theme: { preset: 'amoled', bgStyle: 'pure-black', accentColor: '#38bdf8', indoorColor: '#34d399', outdoorColor: '#fbbf24', textColor: '#f8fafc', animatedIcons: true, glowIntensity: 0.55 },
-    sensor: { mode: 'tuya-sharing', ip: '192.168.1.66', port: 6668, path: '/', deviceId: 'bf6ee1eeae7c01e567dynh', localKey: '', tuyaUserCode: '', tempKey: 'temperature', humidityKey: 'humidity', pollIntervalSec: 15, tempOffset: 0.0, demoFallback: true, roomLabel: 'Дома' },
-    weather: { cityName: 'Москва', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
-    radar: { enabled: true, showWhenClear: true, alertRadiusKm: 250, pollIntervalSec: 60, soundEnabled: false, uavSound: 'tactical-ping', missileSound: 'air-raid', soundVolume: 0.7, soundCooldownMin: 5 },
-    gemini: { enabled: true, wakeWordEnabled: true, speakReplies: true, apiKey: '', model: 'gemini-2.5-flash' }
+    sensor: { mode: 'tuya-sharing', ip: '192.168.1.66', port: 6668, path: '/', deviceId: '', localKey: '', tuyaUserCode: '', tempKey: 'temperature', humidityKey: 'humidity', pollIntervalSec: 15, tempOffset: 0.0, demoFallback: true, roomLabel: 'Дома' },
+    weather: { cityName: 'Москва', regionName: '', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
+    weatherAlerts: { enabled: true, showUpcomingPrecip: false },
+    radar: { enabled: true, onlyMyRegion: true, myRegion: '', showWhenClear: false, alertRadiusKm: 250, pollIntervalSec: 60, soundEnabled: false, uavSound: 'tactical-ping', missileSound: 'air-raid', soundVolume: 0.7, soundCooldownMin: 5 },
+    gemini: { enabled: true, wakeWordEnabled: true, speakReplies: true, apiKey: '', model: 'gemini-3.8-live', voice: 'Aoede', continuousDialog: true },
+    updates: { repo: 'Sh1lka/AuraDesk', token: '' }
   };
 
   let cfg = structuredClone(DEFAULT_CONFIG);
@@ -28,9 +30,37 @@
   document.getElementById('previewLandscapeBtn').addEventListener('click', () => phoneFrame.classList.remove('portrait'));
   document.getElementById('previewPortraitBtn').addEventListener('click', () => phoneFrame.classList.add('portrait'));
 
+  let previewForceNight = false;
+  let previewDemoWeatherAlert = '';
+
+  function computeSunTimes(lat, lon, date = new Date()) {
+    const rad = Math.PI / 180;
+    const start = new Date(date.getFullYear(), 0, 0);
+    const dayOfYear = Math.floor((date - start) / 86400000);
+    const gamma = ((2 * Math.PI) / 365) * (dayOfYear - 1);
+    const eqTime = 229.18 * (0.000075 + 0.001868 * Math.cos(gamma) - 0.032077 * Math.sin(gamma) - 0.014615 * Math.cos(2 * gamma) - 0.040849 * Math.sin(2 * gamma));
+    const decl = 0.006918 - 0.399912 * Math.cos(gamma) + 0.070257 * Math.sin(gamma) - 0.006758 * Math.cos(2 * gamma) + 0.000907 * Math.sin(2 * gamma);
+    const cosHa = (Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl))) - Math.tan(lat * rad) * Math.tan(decl);
+    if (cosHa > 1) return { text: 'Полярная ночь' };
+    if (cosHa < -1) return { text: 'Полярный день' };
+    const haDeg = Math.acos(cosHa) / rad;
+    const tzOffsetMin = -date.getTimezoneOffset();
+    const sr = ((Math.round(720 - 4 * (lon + haDeg) - eqTime + tzOffsetMin) % 1440) + 1440) % 1440;
+    const ss = ((Math.round(720 - 4 * (lon - haDeg) - eqTime + tzOffsetMin) % 1440) + 1440) % 1440;
+    const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    return { text: `☀ Восход: ${fmt(sr)} · 🌇 Закат: ${fmt(ss)}` };
+  }
+
   function pushPreview() {
     if (previewFrame && previewFrame.contentWindow) {
-      previewFrame.contentWindow.postMessage({ type: 'APPLY_CONFIG', config: cfg }, '*');
+      previewFrame.contentWindow.postMessage({
+        type: 'APPLY_CONFIG',
+        config: {
+          ...cfg,
+          _previewNight: previewForceNight,
+          _demoWeatherAlert: previewDemoWeatherAlert
+        }
+      }, '*');
     }
   }
 
@@ -49,11 +79,32 @@
   function updateLabels() {
     document.getElementById('glowVal').textContent = Math.round((cfg.theme.glowIntensity ?? 0.55) * 100) + '%';
     document.getElementById('scaleVal').textContent = Number(cfg.clock.clockScale || 1).toFixed(2).replace(/\.00$/, '.0') + 'x';
-    document.getElementById('nightOpVal').textContent = Math.round((cfg.layout.nightOpacity ?? 0.45) * 100) + '%';
+    document.getElementById('nightOpVal').textContent = Math.round((cfg.layout.nightOpacity ?? 0.65) * 100) + '%';
     const sv = document.getElementById('soundVolVal');
     if (sv) sv.textContent = Math.round((cfg.radar.soundVolume ?? 0.7) * 100) + '%';
+    const sunEl = document.getElementById('sunTimesInfo');
+    if (sunEl) {
+      sunEl.textContent = computeSunTimes(Number(cfg.weather.latitude || 55.75), Number(cfg.weather.longitude || 37.61)).text;
+    }
+    const regHint = document.getElementById('radarRegionAutoHint');
+    if (regHint) {
+      const custom = (cfg.radar?.myRegion || '').trim();
+      const autoLabel = [cfg.weather?.cityName, cfg.weather?.regionName].filter(Boolean).join(', ') || 'выбранный город';
+      regHint.textContent = custom
+        ? `Фильтр вручную: ${custom}`
+        : `Авто-определение региона по локации: ${autoLabel} (и прилегающая область)`;
+    }
+    const clearRow = document.getElementById('radarShowClearRow');
+    if (clearRow) {
+      const onlyReg = cfg.radar?.onlyMyRegion !== false;
+      clearRow.style.opacity = onlyReg ? '0.45' : '1';
+      clearRow.style.pointerEvents = onlyReg ? 'none' : 'auto';
+    }
     document.querySelectorAll('.preset-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.preset === cfg.theme.preset);
+    });
+    document.querySelectorAll('.template-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.template === cfg.layout.mode);
     });
   }
 
@@ -80,10 +131,27 @@
     bindValue('showHumidity', () => cfg.layout.showHumidity, (v) => (cfg.layout.showHumidity = v));
     bindValue('showWind', () => cfg.layout.showWind, (v) => (cfg.layout.showWind = v));
     bindValue('burnInProtection', () => cfg.layout.burnInProtection, (v) => (cfg.layout.burnInProtection = v));
-    bindValue('nightDimEnabled', () => cfg.layout.nightDimEnabled, (v) => (cfg.layout.nightDimEnabled = v));
+    if (!cfg.layout.nightAutoMode) {
+      cfg.layout.nightAutoMode = cfg.layout.nightDimEnabled ? 'schedule' : 'off';
+    }
+    bindValue('nightAutoMode', () => cfg.layout.nightAutoMode, (v) => {
+      cfg.layout.nightAutoMode = v;
+      cfg.layout.nightDimEnabled = (v !== 'off');
+    });
+    bindValue('nightTemplate', () => cfg.layout.nightTemplate || 'ambient', (v) => (cfg.layout.nightTemplate = v));
+    bindValue('nightTheme', () => cfg.layout.nightTheme || 'amoled', (v) => (cfg.layout.nightTheme = v));
     bindValue('nightStart', () => cfg.layout.nightStart, (v) => (cfg.layout.nightStart = v));
     bindValue('nightEnd', () => cfg.layout.nightEnd, (v) => (cfg.layout.nightEnd = v));
-    bindValue('nightOpacity', () => cfg.layout.nightOpacity, (v) => (cfg.layout.nightOpacity = Number(v)), Number);
+    bindValue('nightOpacity', () => cfg.layout.nightOpacity ?? 0.65, (v) => (cfg.layout.nightOpacity = Number(v)), Number);
+
+    const prevNightChk = document.getElementById('previewNightToggle');
+    if (prevNightChk) {
+      prevNightChk.checked = previewForceNight;
+      prevNightChk.addEventListener('change', () => {
+        previewForceNight = prevNightChk.checked;
+        pushPreview();
+      });
+    }
 
     // Sensor
     bindValue('sensorMode', () => cfg.sensor.mode, (v) => (cfg.sensor.mode = v));
@@ -100,12 +168,24 @@
     bindValue('tempOffset', () => cfg.sensor.tempOffset, (v) => (cfg.sensor.tempOffset = Number(v) || 0), Number);
     bindValue('demoFallback', () => cfg.sensor.demoFallback, (v) => (cfg.sensor.demoFallback = v));
 
-    // Weather
-    bindValue('cityName', () => cfg.weather.cityName, (v) => (cfg.weather.cityName = v));
+    // Weather & Windows 11 Weather Alerts
+    if (!cfg.weatherAlerts) cfg.weatherAlerts = { ...DEFAULT_CONFIG.weatherAlerts };
+    bindValue('cityName', () => cfg.weather.cityName, (v) => { cfg.weather.cityName = v; updateLabels(); });
     bindValue('latitude', () => cfg.weather.latitude, (v) => (cfg.weather.latitude = Number(v)), Number);
     bindValue('longitude', () => cfg.weather.longitude, (v) => (cfg.weather.longitude = Number(v)), Number);
     bindValue('weatherUnits', () => cfg.weather.units, (v) => (cfg.weather.units = v));
     bindValue('updateIntervalMin', () => cfg.weather.updateIntervalMin, (v) => (cfg.weather.updateIntervalMin = Number(v) || 15), Number);
+    bindValue('weatherAlertsEnabled', () => cfg.weatherAlerts.enabled !== false, (v) => (cfg.weatherAlerts.enabled = v));
+    bindValue('showUpcomingPrecip', () => Boolean(cfg.weatherAlerts.showUpcomingPrecip), (v) => (cfg.weatherAlerts.showUpcomingPrecip = v));
+
+    const prevAlertSel = document.getElementById('previewWeatherAlert');
+    if (prevAlertSel) {
+      prevAlertSel.value = previewDemoWeatherAlert;
+      prevAlertSel.addEventListener('change', () => {
+        previewDemoWeatherAlert = prevAlertSel.value;
+        pushPreview();
+      });
+    }
 
     // Radar & Sounds
     const uavSel = document.getElementById('uavSound');
@@ -117,6 +197,8 @@
       });
     }
     bindValue('radarEnabled', () => cfg.radar.enabled, (v) => (cfg.radar.enabled = v));
+    bindValue('radarOnlyMyRegion', () => cfg.radar.onlyMyRegion !== false, (v) => { cfg.radar.onlyMyRegion = v; updateLabels(); });
+    bindValue('radarMyRegion', () => cfg.radar.myRegion || '', (v) => { cfg.radar.myRegion = v.trim(); updateLabels(); });
     bindValue('radarShowWhenClear', () => cfg.radar.showWhenClear, (v) => (cfg.radar.showWhenClear = v));
     bindValue('alertRadiusKm', () => cfg.radar.alertRadiusKm, (v) => (cfg.radar.alertRadiusKm = Number(v) || 250), Number);
     bindValue('radarPollSec', () => cfg.radar.pollIntervalSec, (v) => (cfg.radar.pollIntervalSec = Number(v) || 60), Number);
@@ -130,13 +212,62 @@
     bindValue('geminiEnabled', () => cfg.gemini.enabled, (v) => (cfg.gemini.enabled = v));
     bindValue('geminiWakeWord', () => cfg.gemini.wakeWordEnabled, (v) => (cfg.gemini.wakeWordEnabled = v));
     bindValue('geminiSpeak', () => cfg.gemini.speakReplies, (v) => (cfg.gemini.speakReplies = v));
+    bindValue('geminiContinuous', () => cfg.gemini.continuousDialog, (v) => (cfg.gemini.continuousDialog = v));
+    bindValue('geminiVoice', () => cfg.gemini.voice, (v) => (cfg.gemini.voice = v));
     bindValue('geminiApiKey', () => cfg.gemini.apiKey, (v) => (cfg.gemini.apiKey = v.trim()));
     bindValue('geminiModel', () => cfg.gemini.model, (v) => (cfg.gemini.model = v));
+
+    // Updates (OTA)
+    if (!cfg.updates) cfg.updates = { ...DEFAULT_CONFIG.updates };
+    const repoSel = document.getElementById('updatesRepoPreset');
+    const repoInp = document.getElementById('updatesRepo');
+    if (repoSel && repoInp) {
+      const curRepo = cfg.updates.repo || 'Sh1lka/AuraDesk';
+      if (curRepo === 'Sh1lka/AuraDesk-Family' || curRepo === 'Sh1lka/AuraDesk') {
+        repoSel.value = curRepo;
+        repoInp.style.display = 'none';
+      } else {
+        repoSel.value = 'custom';
+        repoInp.style.display = 'block';
+      }
+      repoInp.value = curRepo;
+      repoSel.addEventListener('change', () => {
+        if (repoSel.value === 'custom') {
+          repoInp.style.display = 'block';
+        } else {
+          repoInp.style.display = 'none';
+          cfg.updates.repo = repoSel.value;
+          repoInp.value = repoSel.value;
+        }
+      });
+      repoInp.addEventListener('input', () => {
+        cfg.updates.repo = repoInp.value.trim();
+      });
+    }
+    bindValue('updatesToken', () => cfg.updates.token || '', (v) => (cfg.updates.token = v.trim()));
 
     updateLabels();
   }
 
-  // Preset clicks
+  // Template layout preset clicks (auto-saves immediately to smartphone!)
+  document.querySelectorAll('.template-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tpl = btn.dataset.template;
+      cfg.layout.mode = tpl;
+      const sel = document.getElementById('layoutMode');
+      if (sel) sel.value = tpl;
+      if (tpl === 'portrait') {
+        phoneFrame.classList.add('portrait');
+      } else if (tpl === 'landscape') {
+        phoneFrame.classList.remove('portrait');
+      }
+      updateLabels();
+      pushPreview();
+      saveConfig();
+    });
+  });
+
+  // Preset clicks (auto-saves immediately to smartphone!)
   document.querySelectorAll('.preset-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const p = btn.dataset.preset;
@@ -163,17 +294,21 @@
       document.getElementById('outdoorColor').value = cfg.theme.outdoorColor;
       updateLabels();
       pushPreview();
+      saveConfig();
     });
   });
 
   // Save & Reset
   async function saveConfig() {
-    localStorage.setItem('mi9_widget_config', JSON.stringify(cfg));
+    const cleanCfg = structuredClone(cfg);
+    delete cleanCfg._previewNight;
+    delete cleanCfg._demoWeatherAlert;
+    localStorage.setItem('mi9_widget_config', JSON.stringify(cleanCfg));
     try {
-      await fetch('/api/config', {
+      await fetch('/api/config?_t=' + Date.now(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cfg)
+        body: JSON.stringify(cleanCfg)
       });
     } catch (_) {}
     saveStatus.classList.add('show');
@@ -186,25 +321,115 @@
     location.reload();
   });
 
-  // GitHub Update Check
+  // GitHub Update Check & OTA
+  let latestApkUrl = '';
+  let otaPollTimer = null;
+
+  function pollOtaStatus() {
+    if (otaPollTimer) clearInterval(otaPollTimer);
+    const stEl = document.getElementById('otaStatusText');
+    otaPollTimer = setInterval(async () => {
+      try {
+        const r = await fetch('/api/update-status', { cache: 'no-store' });
+        const d = await r.json();
+        if (stEl) {
+          stEl.textContent = `📲 OTA: ${d.message || d.state}${d.progress ? ` (${d.progress}%)` : ''}`;
+          stEl.style.color = d.state === 'error' ? 'var(--danger)' : (d.state === 'installed' ? 'var(--success)' : 'var(--accent)');
+        }
+        if (d.state === 'installed' || d.state === 'error' || d.state === 'confirm_required' || d.state === 'permission_required') {
+          clearInterval(otaPollTimer);
+          otaPollTimer = null;
+        }
+      } catch (_) {}
+    }, 800);
+  }
+
+  async function startOtaFromGithub() {
+    const stEl = document.getElementById('otaStatusText');
+    if (stEl) { stEl.textContent = '📲 OTA: запуск загрузки с GitHub…'; stEl.style.color = 'var(--accent)'; }
+    try {
+      const r = await fetch('/api/update-install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apkUrl: latestApkUrl,
+          token: cfg.updates?.token || ''
+        })
+      });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Ошибка запуска OTA');
+      pollOtaStatus();
+    } catch (err) {
+      if (stEl) { stEl.textContent = '📲 OTA ошибка: ' + err.message; stEl.style.color = 'var(--danger)'; }
+    }
+  }
+
+  document.getElementById('otaInstallHeaderBtn')?.addEventListener('click', startOtaFromGithub);
+  document.getElementById('otaGithubBtn')?.addEventListener('click', startOtaFromGithub);
+
+  document.getElementById('otaApkFile')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const stEl = document.getElementById('otaStatusText');
+    if (stEl) { stEl.textContent = `📲 Отправка ${file.name} на смартфон…`; stEl.style.color = 'var(--accent)'; }
+    try {
+      const r = await fetch('/api/update-upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/vnd.android.package-archive' },
+        body: file
+      });
+      const d = await r.json();
+      if (!d.ok && d.state === 'error') throw new Error(d.message || d.error || 'Ошибка установки');
+      pollOtaStatus();
+    } catch (err) {
+      if (stEl) { stEl.textContent = '📲 Ошибка загрузки APK: ' + err.message; stEl.style.color = 'var(--danger)'; }
+    } finally {
+      e.target.value = '';
+    }
+  });
+
   async function checkUpdates(manual = false) {
     const verBadge = document.getElementById('appVersionBadge');
     const upPill = document.getElementById('updateAvailablePill');
+    const otaHdrBtn = document.getElementById('otaInstallHeaderBtn');
+    const otaCardBtn = document.getElementById('otaGithubBtn');
     const btn = document.getElementById('checkUpdatesBtn');
+    const stEl = document.getElementById('otaStatusText');
     if (manual && btn) btn.textContent = '⏳ Проверка…';
     try {
-      const r = await fetch('/api/update-check', { cache: 'no-store' });
+      const qs = new URLSearchParams();
+      if (cfg.updates?.repo) qs.set('repo', cfg.updates.repo);
+      if (cfg.updates?.token) qs.set('token', cfg.updates.token);
+      const r = await fetch('/api/update-check?' + qs.toString(), { cache: 'no-store' });
       const d = await r.json();
       if (verBadge && d.currentVersion) {
         verBadge.textContent = 'v' + d.currentVersion;
       }
+      latestApkUrl = d.apkUrl || '';
       if (d.ok && d.updateAvailable && upPill) {
         upPill.textContent = `🆕 Доступна v${d.latestVersion}`;
-        upPill.href = d.releaseUrl || 'https://github.com/Sh1lka/AuraDesk/releases';
+        upPill.href = d.releaseUrl || `https://github.com/${d.repo || 'Sh1lka/AuraDesk'}/releases`;
         upPill.classList.add('visible');
+        if (latestApkUrl) {
+          if (otaHdrBtn) otaHdrBtn.style.display = 'inline-flex';
+          if (otaCardBtn) otaCardBtn.style.display = 'inline-flex';
+        }
+        if (stEl) {
+          stEl.textContent = `📲 Найдена новая версия v${d.latestVersion} (${d.repo})`;
+          stEl.style.color = 'var(--success)';
+        }
         if (btn) btn.textContent = '🔄 Обновления';
       } else {
         upPill?.classList.remove('visible');
+        if (otaHdrBtn) otaHdrBtn.style.display = 'none';
+        if (otaCardBtn) otaCardBtn.style.display = 'none';
+        if (manual && !d.ok && stEl) {
+          stEl.textContent = `📲 Ошибка проверки (${d.repo || ''}): ${d.error || 'нет доступа'}`;
+          stEl.style.color = 'var(--danger)';
+        } else if (manual && d.ok && stEl) {
+          stEl.textContent = `📲 Установлена актуальная версия v${d.currentVersion} (${d.repo})`;
+          stEl.style.color = 'var(--success)';
+        }
         if (manual && btn) {
           btn.textContent = d.ok ? '✓ Актуально' : '⚠ Ошибка';
           setTimeout(() => { btn.textContent = '🔄 Обновления'; }, 2500);
@@ -305,6 +530,7 @@
         b.textContent = `${item.name}${item.admin1 ? ', ' + item.admin1 : ''} (${item.country_code || ''})`;
         b.addEventListener('click', () => {
           cfg.weather.cityName = item.name;
+          cfg.weather.regionName = item.admin1 || '';
           cfg.weather.latitude = Number(item.latitude.toFixed(4));
           cfg.weather.longitude = Number(item.longitude.toFixed(4));
           document.getElementById('cityName').value = cfg.weather.cityName;
@@ -312,6 +538,7 @@
           document.getElementById('longitude').value = cfg.weather.longitude;
           document.getElementById('citySearch').value = item.name;
           box.innerHTML = '';
+          updateLabels();
           pushPreview();
         });
         box.appendChild(b);
@@ -415,7 +642,56 @@
     refreshTuyaStatus();
   });
 
-  // Load Gemini models dynamically from API key
+  // Test Gemini voice button (authentic Gemini 3.8 TTS voices)
+  document.getElementById('testGeminiVoiceBtn')?.addEventListener('click', async () => {
+    const voice = cfg.gemini.voice || 'Aoede';
+    const st = document.getElementById('geminiVoiceStatus');
+    if (st) { st.textContent = `Синтез голоса Gemini (${voice})…`; st.style.color = 'var(--muted)'; }
+    try {
+      const r = await fetch('/api/gemini/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Привет! Я твой домашний голосовой помощник Gemini.', voice })
+      });
+      if (!r.ok) {
+        const errData = await r.json().catch(() => ({}));
+        throw new Error(errData.error || ('HTTP ' + r.status));
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+      if (st) { st.textContent = `✓ Озвучено голосом Gemini: ${voice}`; st.style.color = 'var(--success)'; }
+    } catch (err) {
+      if (st) { st.textContent = 'Ошибка TTS: ' + err.message; st.style.color = 'var(--danger)'; }
+    }
+  });
+
+  // Load & filter only verified smart-speaker Gemini Live & Flash-Lite models
+  const SMART_SPEAKER_MODELS = {
+    'gemini-3.8-live': {
+      rank: 1,
+      label: 'Gemini 3.8 Live — ⭐ Мгновенный живой голос (~0.4с) · Бесплатно'
+    },
+    'gemini-4-live': {
+      rank: 2,
+      label: 'Gemini 4 Live — 🚀 Флагманский живой голос (~0.5с) · Бесплатно'
+    },
+    'gemini-3.1-flash-live-preview': {
+      rank: 3,
+      label: 'Gemini 3.1 Flash Live — ⚡ Лёгкий живой голос (~0.5с) · Бесплатно'
+    },
+    'gemini-flash-lite-latest': {
+      rank: 4,
+      label: 'Gemini 3.5 Flash-Lite — 💬 Классический режим (~0.8с) · Бесплатно'
+    },
+    'gemini-3-flash-preview': {
+      rank: 5,
+      label: 'Gemini 3 Flash — 🧠 Умная текстовая (~1.2с) · Бесплатно'
+    }
+  };
+
   document.getElementById('refreshGeminiModelsBtn')?.addEventListener('click', async () => {
     const key = (document.getElementById('geminiApiKey')?.value || cfg.gemini.apiKey || '').trim();
     const st = document.getElementById('geminiModelStatus');
@@ -425,7 +701,7 @@
       st.style.color = 'var(--danger)';
       return;
     }
-    st.textContent = 'Загрузка моделей…';
+    st.textContent = 'Проверка актуальных моделей для умной колонки…';
     st.style.color = 'var(--muted)';
     try {
       const r = await fetch(`/api/gemini/models?key=${encodeURIComponent(key)}`, { cache: 'no-store' });
@@ -436,43 +712,27 @@
         return;
       }
       const prev = cfg.gemini.model;
-      sel.innerHTML = '';
+      const available = d.models
+        .filter((m) => Boolean(SMART_SPEAKER_MODELS[m.id]))
+        .sort((a, b) => SMART_SPEAKER_MODELS[a.id].rank - SMART_SPEAKER_MODELS[b.id].rank);
 
-      function classifyGeminiModel(id) {
-        const s = id.toLowerCase();
-        if (s.includes('tts') || s.includes('image') || s.includes('robotics') || s.includes('computer-use')) {
-          return { rank: 5, tag: '🔧 Спец. модель (не для обычного чата)' };
-        }
-        if (s === 'gemini-2.5-flash' || s === 'gemini-flash-latest') {
-          return { rank: 1, tag: '⭐ Для умной колонки · Бесплатно (лимит)' };
-        }
-        if (s.includes('flash-lite')) {
-          return { rank: 2, tag: '⚡ Сверхбыстрая для колонки · Бесплатно (лимит)' };
-        }
-        if (s.includes('flash') && !s.includes('preview')) {
-          return { rank: 3, tag: '💬 Для диалогов · Бесплатно (лимит)' };
-        }
-        if (s.includes('gemma')) {
-          return { rank: 4, tag: '💬 Открытая модель · Бесплатно (лимит)' };
-        }
-        if (s.includes('pro')) {
-          return { rank: 4, tag: '💎 Умная/медленнее · Платно или строгий лимит' };
-        }
-        return { rank: 4, tag: '🧪 Preview / экспериментальная' };
+      if (!available.length) {
+        st.textContent = 'Ни одна из быстрых моделей не найдена для этого ключа';
+        st.style.color = 'var(--danger)';
+        return;
       }
 
-      const sorted = [...d.models].map((m) => ({ ...m, meta: classifyGeminiModel(m.id) }))
-        .sort((a, b) => a.meta.rank - b.meta.rank || a.id.localeCompare(b.id));
-
-      sorted.forEach((m) => {
-        sel.add(new Option(`${m.name} — ${m.meta.tag} [${m.id}]`, m.id));
+      sel.innerHTML = '';
+      available.forEach((m) => {
+        sel.add(new Option(SMART_SPEAKER_MODELS[m.id].label, m.id));
       });
-      if (sorted.some((m) => m.id === prev)) {
+      if (available.some((m) => m.id === prev)) {
         sel.value = prev;
       } else {
+        sel.value = available[0].id;
         cfg.gemini.model = sel.value;
       }
-      st.textContent = `✓ Загружено моделей: ${d.models.length}`;
+      st.textContent = `✓ Доступно проверенных моделей для колонки: ${available.length} (устаревшие скрыты)`;
       st.style.color = 'var(--success)';
       pushPreview();
     } catch (err) {
@@ -504,9 +764,11 @@
             cfg.weather.latitude = Number(d.latitude.toFixed(4));
             cfg.weather.longitude = Number(d.longitude.toFixed(4));
             cfg.weather.cityName = d.city || 'Моё местоположение';
+            cfg.weather.regionName = d.region || '';
             document.getElementById('latitude').value = cfg.weather.latitude;
             document.getElementById('longitude').value = cfg.weather.longitude;
             document.getElementById('cityName').value = cfg.weather.cityName;
+            updateLabels();
             pushPreview();
           }
         } catch (_) {}
@@ -516,7 +778,7 @@
 
   async function init() {
     try {
-      const res = await fetch('/api/config', { cache: 'no-store' });
+      const res = await fetch('/api/config?_t=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
         const loaded = await res.json();
         cfg = {
@@ -525,8 +787,10 @@
           theme: { ...DEFAULT_CONFIG.theme, ...(loaded.theme || {}) },
           sensor: { ...DEFAULT_CONFIG.sensor, ...(loaded.sensor || {}) },
           weather: { ...DEFAULT_CONFIG.weather, ...(loaded.weather || {}) },
+          weatherAlerts: { ...DEFAULT_CONFIG.weatherAlerts, ...(loaded.weatherAlerts || {}) },
           radar: { ...DEFAULT_CONFIG.radar, ...(loaded.radar || {}) },
-          gemini: { ...DEFAULT_CONFIG.gemini, ...(loaded.gemini || {}) }
+          gemini: { ...DEFAULT_CONFIG.gemini, ...(loaded.gemini || {}) },
+          updates: { ...DEFAULT_CONFIG.updates, ...(loaded.updates || {}) }
         };
       }
     } catch (_) {

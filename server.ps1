@@ -478,21 +478,56 @@ try {
                     Send-Json $res @{ ok = $false; error = 'Укажите Gemini API Key' } 400
                     continue
                 }
+                $allowed = @('gemini-3.8-live', 'gemini-4-live', 'gemini-3.1-flash-live-preview', 'gemini-flash-lite-latest', 'gemini-3-flash-preview')
                 try {
-                    $mResp = Invoke-WebRequest -Uri "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey" -TimeoutSec 10 -UseBasicParsing
+                    $mResp = Invoke-WebRequest -Uri "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey&pageSize=100" -TimeoutSec 10 -UseBasicParsing
                     $mJson = $mResp.Content | ConvertFrom-Json
-                    $models = @($mJson.models | Where-Object {
-                        $_.supportedGenerationMethods -contains 'generateContent'
-                    } | ForEach-Object {
-                        @{
-                            id = ($_.name -replace '^models/', '')
-                            name = $_.displayName
+                    $models = @($mJson.models | ForEach-Object {
+                        $mid = ($_.name -replace '^models/', '')
+                        if ($allowed -contains $mid) {
+                            @{ id = $mid; name = $_.displayName }
                         }
-                    })
+                    } | Where-Object { $_ -ne $null })
                     Send-Json $res @{ ok = $true; models = $models }
                 } catch {
                     Send-Json $res @{ ok = $false; error = $_.Exception.Message } 502
                 }
+                continue
+            }
+
+            if ($path -eq '/api/gemini/tts') {
+                $cfg = Get-Content -Path $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                $apiKey = if ($cfg.gemini -and $cfg.gemini.apiKey) { $cfg.gemini.apiKey.Trim() } else { '' }
+                if (-not $apiKey) { Send-Json $res @{ ok = $false; error = 'Не задан Gemini API Key' } 400; continue }
+                $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+                $payload = ($reader.ReadToEnd() | ConvertFrom-Json)
+                $reader.Close()
+                $voice = if ($payload.voice) { $payload.voice } elseif ($cfg.gemini.voice) { $cfg.gemini.voice } else { 'Aoede' }
+                $ttsReq = @{
+                    contents = @(@{ parts = @(@{ text = ($payload.text + '') }) })
+                    generationConfig = @{
+                        responseModalities = @('AUDIO')
+                        speechConfig = @{ voiceConfig = @{ prebuiltVoiceConfig = @{ voiceName = $voice } } }
+                    }
+                } | ConvertTo-Json -Depth 10 -Compress
+                $reqBytes = [System.Text.Encoding]::UTF8.GetBytes($ttsReq)
+                $sent = $false
+                foreach ($tm in @('gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts')) {
+                    try {
+                        $tr = Invoke-WebRequest -Uri "https://generativelanguage.googleapis.com/v1beta/models/${tm}:generateContent?key=$apiKey" -Method POST -Body $reqBytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 12 -UseBasicParsing
+                        $tj = $tr.Content | ConvertFrom-Json
+                        $wavBytes = [Convert]::FromBase64String($tj.candidates[0].content.parts[0].inlineData.data)
+                        $res.StatusCode = 200
+                        $res.ContentType = 'audio/wav'
+                        $res.Headers.Add('Access-Control-Allow-Origin', '*')
+                        $res.ContentLength64 = $wavBytes.Length
+                        $res.OutputStream.Write($wavBytes, 0, $wavBytes.Length)
+                        $res.Close()
+                        $sent = $true
+                        break
+                    } catch {}
+                }
+                if (-not $sent) { Send-Json $res @{ ok = $false; error = 'Gemini TTS error' } 502 }
                 continue
             }
 

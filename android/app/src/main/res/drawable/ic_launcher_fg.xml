@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer AMOLED glass clock bezel -->
+    <path
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z"
+        android:fillColor="#990B1120"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="24"
+                android:startY="24"
+                android:endX="84"
+                android:endY="84">
+                <item android:offset="0.0" android:color="#FF38BDF8" />
+                <item android:offset="0.55" android:color="#FF818CF8" />
+                <item android:offset="1.0" android:color="#FFD96570" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm indoor/weather accent arc at bottom -->
+    <path
+        android:pathData="M34,70 A25,25 0 0,0 74,70"
+        android:fillColor="#00000000"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="74"
+                android:endX="74"
+                android:endY="74">
+                <item android:offset="0.0" android:color="#FF34D399" />
+                <item android:offset="1.0" android:color="#FFFBBF24" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle hour ticks -->
+    <path
+        android:pathData="M54,29 L54,32.5 M54,75.5 L54,79 M29,54 L32.5,54 M75.5,54 L79,54"
+        android:strokeColor="#88CBD5E1"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round" />
+
+    <!-- Clock hands (10:10) -->
+    <path
+        android:pathData="M42.5,45.5 L54,54 L67.5,44.5"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFF8FAFC"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Center pivot -->
+    <path
+        android:pathData="M54,51 A3,3 0 1,1 53.99,51 Z"
+        android:fillColor="#FF38BDF8" />
+
+    <!-- Gemini 4-point sparkle accent -->
+    <path
+        android:pathData="M75,24 C75.7,29.5 78.5,32.3 84,33 C78.5,33.7 75.7,36.5 75,42 C74.3,36.5 71.5,33.7 66,33 C71.5,32.3 74.3,29.5 75,24 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="66"
+                android:startY="24"
+                android:endX="84"
+                android:endY="42">
+                <item android:offset="0.0" android:color="#FF60A5FA" />
+                <item android:offset="0.5" android:color="#FFC084FC" />
+                <item android:offset="1.0" android:color="#FFF472B6" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

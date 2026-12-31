@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Mi 9 Lite — Часы и погода</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="hud-controls" id="hudControls">
+    <button class="hud-btn" id="soundToggleBtn" title="Звук оповещений">🔇 Звук</button>
+    <button class="hud-btn" id="fullscreenBtn" title="На весь экран">⛶ Экран</button>
+    <a class="hud-btn" href="settings.html" title="Настройки виджета">⚙ Настройки</a>
+  </div>
+
+  <main class="stage" id="stage">
+    <section class="widget-root layout-landscape" id="widgetRoot">
+      <!-- Clock -->
+      <div class="clock-panel">
+        <div class="time-row" id="timeRow">
+          <span id="hours">00</span><span class="colon" id="colon">:</span><span id="minutes">00</span><span class="seconds" id="seconds">00</span><span class="ampm" id="ampm" hidden>AM</span>
+        </div>
+        <div class="date-line" id="dateLine">—</div>
+
+        <!-- Weather Warnings (Windows 11 style) & Regional Threats (UAV / Missile) -->
+        <div class="threats-bar" id="threatsBar" hidden>
+          <div class="weather-alert-pill sev-1" id="weatherAlertPill" tabindex="0" hidden>
+            <div class="weather-alert-icon" id="weatherAlertIcon"></div>
+            <div class="weather-alert-body">
+              <div class="weather-alert-head">
+                <span class="weather-alert-title" id="weatherAlertTitle">Погодное предупреждение</span>
+                <span class="weather-alert-sub" id="weatherAlertSub">Действует</span>
+              </div>
+              <div class="weather-alert-desc" id="weatherAlertDesc"></div>
+            </div>
+          </div>
+          <div class="threat-pill clear" id="uavPill" tabindex="0" hidden>
+            <div class="threat-icon" id="uavIcon"></div>
+            <div class="threat-text">
+              <span class="threat-title" id="uavTitle">БПЛА</span>
+              <span class="threat-dist" id="uavDist">Проверка…</span>
+            </div>
+          </div>
+          <div class="threat-pill clear" id="missilePill" tabindex="0" hidden>
+            <div class="threat-icon" id="missileIcon"></div>
+            <div class="threat-text">
+              <span class="threat-title" id="missileTitle">Ракетная</span>
+              <span class="threat-dist" id="missileDist">Проверка…</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sensors & Weather -->
+      <div class="sensors-panel">
+        <!-- Indoor Card -->
+        <div class="card indoor-card">
+          <div class="card-top">
+            <div class="card-label">
+              <span class="label-title" id="roomLabel">Дома</span>
+              <span class="badge" id="sensorBadge">192.168.1.66</span>
+            </div>
+          </div>
+          <div class="card-middle">
+            <div class="temp-value indoor-temp" id="indoorTemp">--°</div>
+            <div class="icon-box" id="indoorIcon"></div>
+          </div>
+          <div class="sub-meta" id="indoorMeta"></div>
+        </div>
+
+        <!-- Outdoor Card -->
+        <div class="card outdoor-card">
+          <div class="card-top">
+            <div class="card-label">
+              <span class="label-title" id="cityLabel">Москва</span>
+              <span class="badge weather-cond-badge" id="weatherBadge">На улице</span>
+            </div>
+          </div>
+          <div class="card-middle">
+            <div class="temp-value outdoor-temp" id="outdoorTemp">--°</div>
+            <div class="icon-box" id="outdoorIcon"></div>
+          </div>
+          <div class="sub-meta" id="outdoorMeta"></div>
+        </div>
+
+        <!-- 3-day Forecast -->
+        <div class="forecast-strip" id="forecastStrip"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="threat-tooltip" id="threatTooltip" hidden></div>
+
+  <!-- Gemini Assistant Inline Dock (no popup chat on voice) -->
+  <button class="gemini-dock" id="geminiDock" hidden title="Поговорить с Gemini">
+    <div class="gemini-dock-top">
+      <div class="gemini-icon-wrap" id="geminiDockIcon"></div>
+      <div class="gemini-dock-text">
+        <span class="gemini-dock-title" id="geminiDockTitle">Gemini</span>
+        <span class="gemini-dock-sub" id="geminiDockSub">Нажмите или скажите «Привет, Гемени»</span>
+      </div>
+      <div class="g-dots" id="geminiDockDots" hidden>
+        <span class="g-dot d1"></span>
+        <span class="g-dot d2"></span>
+        <span class="g-dot d3"></span>
+        <span class="g-dot d4"></span>
+      </div>
+    </div>
+    <div class="gemini-dock-reply" id="geminiDockReply" hidden></div>
+    <div class="g-lightbar" id="geminiDockLightbar" hidden></div>
+  </button>
+
+  <div class="gemini-overlay" id="geminiOverlay" hidden>
+    <div class="gemini-modal" id="geminiModal">
+      <div class="gemini-modal-head">
+        <div class="gemini-modal-title">
+          <div class="gemini-icon-wrap" id="geminiModalIcon"></div>
+          <span>Gemini Ассистент</span>
+          <span class="badge" id="geminiVoiceState">Готов</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="hud-btn" id="geminiMicBtn">🎤 Говорить</button>
+          <button class="hud-btn" id="geminiCloseBtn">✕</button>
+        </div>
+      </div>
+      <div class="gemini-voice-viz" id="geminiVoiceViz" hidden>
+        <div class="g-dots">
+          <span class="g-dot d1"></span>
+          <span class="g-dot d2"></span>
+          <span class="g-dot d3"></span>
+          <span class="g-dot d4"></span>
+        </div>
+        <div class="g-lightbar"></div>
+      </div>
+      <div class="gemini-messages" id="geminiMessages"></div>
+      <div class="gemini-input-row">
+        <input type="text" id="geminiTextInput" placeholder="Спросите что-нибудь у Gemini…">
+        <button class="hud-btn" id="geminiSendBtn">Отправить</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="icons.js"></script>
+  <script src="sounds.js"></script>
+  <script src="gemini.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

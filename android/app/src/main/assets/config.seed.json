@@ -1,0 +1,85 @@
+{
+  "clock": {
+    "format24h": true,
+    "showSeconds": true,
+    "blinkColon": true,
+    "showDate": true,
+    "showWeekday": true,
+    "fontFamily": "Outfit",
+    "clockScale": 1.0
+  },
+  "layout": {
+    "mode": "landscape",
+    "showForecast": true,
+    "showHumidity": true,
+    "showWind": true,
+    "burnInProtection": true,
+    "nightDimEnabled": false,
+    "nightStart": "23:00",
+    "nightEnd": "07:00",
+    "nightOpacity": 0.45
+  },
+  "theme": {
+    "preset": "amoled",
+    "bgStyle": "pure-black",
+    "accentColor": "#38bdf8",
+    "indoorColor": "#34d399",
+    "outdoorColor": "#fbbf24",
+    "textColor": "#f8fafc",
+    "animatedIcons": true,
+    "glowIntensity": 0.55
+  },
+  "sensor": {
+    "mode": "tuya-sharing",
+    "ip": "192.168.1.66",
+    "port": 6668,
+    "path": "/",
+    "deviceId": "",
+    "localKey": "",
+    "tuyaUserCode": "",
+    "tempKey": "temperature",
+    "humidityKey": "humidity",
+    "pollIntervalSec": 15,
+    "tempOffset": 0.0,
+    "demoFallback": true,
+    "roomLabel": "Дома"
+  },
+  "weather": {
+    "cityName": "Москва",
+    "regionName": "Москва",
+    "latitude": 55.7558,
+    "longitude": 37.6173,
+    "updateIntervalMin": 15,
+    "units": "celsius"
+  },
+  "weatherAlerts": {
+    "enabled": true,
+    "showUpcomingPrecip": false
+  },
+  "radar": {
+    "enabled": true,
+    "onlyMyRegion": true,
+    "myRegion": "",
+    "showWhenClear": false,
+    "alertRadiusKm": 250,
+    "pollIntervalSec": 60,
+    "soundEnabled": false,
+    "uavSound": "tactical-ping",
+    "missileSound": "air-raid",
+    "soundVolume": 0.7,
+    "soundCooldownMin": 5
+  },
+  "gemini": {
+    "enabled": true,
+    "wakeWordEnabled": true,
+    "speakReplies": true,
+    "apiKey": "",
+    "model": "gemini-3.8-live",
+    "voice": "Aoede",
+    "continuousDialog": true
+  },
+  "updates": {
+    "repo": "Sh1lka/AuraDesk",
+    "token": ""
+  }
+}

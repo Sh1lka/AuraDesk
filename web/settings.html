@@ -184,7 +184,7 @@
       color: var(--muted);
       font-weight: 500;
     }
-    input[type="text"], input[type="number"], input[type="time"], select {
+    input[type="text"], input[type="password"], input[type="number"], input[type="time"], select {
       background: var(--input-bg);
       color: var(--text);
       border: 1px solid var(--panel-border);
@@ -248,6 +248,33 @@
       height: 14px;
       border-radius: 6px;
       border: 1px solid rgba(255,255,255,0.15);
+    }
+    .template-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .template-btn {
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
+      padding: 10px 12px;
+      gap: 3px;
+      border-radius: 12px;
+    }
+    .template-btn strong {
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+    .template-btn small {
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-weight: 400;
+      line-height: 1.25;
+    }
+    .template-btn.active {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.13);
     }
 
     .test-box {
@@ -340,6 +367,7 @@
     </div>
     <div class="header-actions">
       <a class="update-pill" id="updateAvailablePill" href="#" target="_blank">🆕 Доступна v—</a>
+      <button id="otaInstallHeaderBtn" class="primary" style="display:none;" title="Скачать и установить обновление по Wi-Fi">⬇ Обновить по воздуху</button>
       <button id="checkUpdatesBtn" title="Проверить обновления на GitHub">🔄 Обновления</button>
       <span class="status-pill" id="saveStatus">✓ Сохранено</span>
       <button id="resetBtn">Сброс</button>
@@ -358,6 +386,29 @@
         <div style="display:flex;align-items:center;gap:8px;">
           <input type="text" id="settingsUrlDisplay" readonly style="font-family:monospace;font-size:0.84rem;color:var(--accent);">
         </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--panel-border);">
+          <span id="otaStatusText" style="font-size:0.78rem;color:var(--muted);">📲 Обновление по воздуху (OTA): готово</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" id="otaGithubBtn" style="padding:5px 10px;font-size:0.76rem;display:none;">⬇ С GitHub</button>
+            <label for="otaApkFile" class="btn-link" style="padding:5px 10px;font-size:0.76rem;cursor:pointer;">📦 Установить APK по Wi-Fi</label>
+            <input type="file" id="otaApkFile" accept=".apk" style="display:none;">
+          </div>
+        </div>
+        <div class="field-row" style="padding-top:6px;">
+          <div class="field">
+            <label for="updatesRepo">Репозиторий OTA (GitHub)</label>
+            <select id="updatesRepoPreset" style="font-size:0.8rem;padding:7px 10px;">
+              <option value="Sh1lka/AuraDesk-Family">🔒 Семейная (Sh1lka/AuraDesk-Family)</option>
+              <option value="Sh1lka/AuraDesk">🌐 Публичная (Sh1lka/AuraDesk)</option>
+              <option value="custom">✏ Свой репозиторий…</option>
+            </select>
+            <input type="text" id="updatesRepo" placeholder="owner/repo" style="font-size:0.8rem;padding:7px 10px;display:none;">
+          </div>
+          <div class="field">
+            <label for="updatesToken">GitHub Token (для приватной)</label>
+            <input type="password" id="updatesToken" placeholder="ghp_... / github_pat_..." style="font-size:0.8rem;padding:7px 10px;">
+          </div>
+        </div>
       </div>
 
       <div class="tabs">
@@ -372,7 +423,37 @@
       <!-- TAB: THEME -->
       <section class="section-card active" id="tab-theme">
         <div class="field">
-          <label>Готовые темы</label>
+          <label>Шаблоны главного экрана (пресеты макета)</label>
+          <div class="template-grid" id="templateGrid">
+            <button type="button" class="template-btn" data-template="landscape">
+              <strong>📱 Apple StandBy</strong>
+              <small>Две колонки / настольная док-станция</small>
+            </button>
+            <button type="button" class="template-btn" data-template="bento">
+              <strong>🧩 Bento Панель</strong>
+              <small>Дом и улица рядом компактными плитками</small>
+            </button>
+            <button type="button" class="template-btn" data-template="portrait">
+              <strong>📲 Смарт-Портрет</strong>
+              <small>Для вертикальной установки смартфона</small>
+            </button>
+            <button type="button" class="template-btn" data-template="minimal">
+              <strong>🖥 Google Nest Hub</strong>
+              <small>Часы в центре, лёгкие прозрачные плитки</small>
+            </button>
+            <button type="button" class="template-btn" data-template="miclock">
+              <strong>⏰ Xiaomi Smart Clock</strong>
+              <small>Гигантские цифры на всю комнату</small>
+            </button>
+            <button type="button" class="template-btn" data-template="ambient">
+              <strong>🌙 Night StandBy</strong>
+              <small>Ночной красный монохром (без синего света)</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Цветовые темы</label>
           <div class="preset-grid" id="presetGrid">
             <button class="preset-btn" data-preset="amoled"><div class="preset-swatch" style="background:#000"></div>AMOLED</button>
             <button class="preset-btn" data-preset="aurora"><div class="preset-swatch" style="background:linear-gradient(135deg,#0f172a,#020617)"></div>Сияние</button>
@@ -422,6 +503,59 @@
           <span>Анимированные SVG-иконки погоды</span>
           <input type="checkbox" id="animatedIcons">
         </div>
+
+        <div style="border-top:1px solid var(--panel-border);padding-top:14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:0.9rem;">🌙 Ночной пресет (время / закат и восход)</strong>
+            <span id="sunTimesInfo" style="font-size:0.75rem;color:var(--accent);">☀ — · 🌇 —</span>
+          </div>
+
+          <div class="field">
+            <label for="nightAutoMode">Автопереключение на ночной пресет</label>
+            <select id="nightAutoMode">
+              <option value="off">Выключено</option>
+              <option value="sun">По закату и восходу солнца (авто по городу)</option>
+              <option value="schedule">По времени (расписание ниже)</option>
+              <option value="sun_or_schedule">Закат/восход ИЛИ по времени (что раньше)</option>
+              <option value="sun_and_schedule">После заката И по времени (не раньше начала ночи)</option>
+            </select>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="nightTemplate">Ночной шаблон экрана</label>
+              <select id="nightTemplate">
+                <option value="ambient">🌙 Night StandBy (Красный)</option>
+                <option value="miclock">⏰ Xiaomi Smart Clock</option>
+                <option value="minimal">🖥 Google Nest Hub</option>
+                <option value="same">Не менять шаблон</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nightTheme">Ночная тема</label>
+              <select id="nightTheme">
+                <option value="amoled">AMOLED Чёрный</option>
+                <option value="amber">Тёплый янтарь</option>
+                <option value="same">Не менять тему</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field"><label for="nightStart">Начало ночи</label><input type="time" id="nightStart"></div>
+            <div class="field"><label for="nightEnd">Конец ночи</label><input type="time" id="nightEnd"></div>
+          </div>
+
+          <div class="field">
+            <label for="nightOpacity">Яркость ночью: <span id="nightOpVal">65%</span></label>
+            <input type="range" id="nightOpacity" min="0.15" max="1" step="0.05">
+          </div>
+
+          <div class="toggle-row">
+            <span>👁 Проверить ночной пресет в превью сейчас</span>
+            <input type="checkbox" id="previewNightToggle">
+          </div>
+        </div>
       </section>
 
       <!-- TAB: CLOCK & LAYOUT -->
@@ -430,10 +564,12 @@
           <div class="field">
             <label for="layoutMode">Макет виджета</label>
             <select id="layoutMode">
-              <option value="landscape">Горизонтальный (настольный)</option>
-              <option value="portrait">Вертикальный (портрет)</option>
-              <option value="minimal">Минималистичный</option>
-              <option value="ambient">Ночной Ambient</option>
+              <option value="landscape">Apple StandBy (Две колонки)</option>
+              <option value="bento">Bento Панель (Дом и улица плитками)</option>
+              <option value="portrait">Смарт-Портрет (Вертикальный)</option>
+              <option value="minimal">Google Nest Hub (Минимализм)</option>
+              <option value="miclock">Xiaomi Smart Clock (Гигантские часы)</option>
+              <option value="ambient">Night StandBy (Ночной красный)</option>
             </select>
           </div>
           <div class="field">
@@ -462,16 +598,6 @@
         <div class="toggle-row"><span>Показывать влажность</span><input type="checkbox" id="showHumidity"></div>
         <div class="toggle-row"><span>Показывать ветер</span><input type="checkbox" id="showWind"></div>
         <div class="toggle-row"><span>Защита OLED от выгорания (сдвиг пикселей)</span><input type="checkbox" id="burnInProtection"></div>
-
-        <div class="toggle-row"><span>Ночное затемнение по расписанию</span><input type="checkbox" id="nightDimEnabled"></div>
-        <div class="field-row">
-          <div class="field"><label for="nightStart">Начало ночи</label><input type="time" id="nightStart"></div>
-          <div class="field"><label for="nightEnd">Конец ночи</label><input type="time" id="nightEnd"></div>
-        </div>
-        <div class="field">
-          <label for="nightOpacity">Яркость ночью: <span id="nightOpVal">45%</span></label>
-          <input type="range" id="nightOpacity" min="0.15" max="0.9" step="0.05">
-        </div>
       </section>
 
       <!-- TAB: INDOOR SENSOR -->
@@ -565,6 +691,33 @@
             <input type="number" id="updateIntervalMin" min="5" max="120">
           </div>
         </div>
+
+        <div style="border-top:1px solid var(--panel-border);padding-top:14px;display:flex;flex-direction:column;gap:12px;">
+          <strong style="font-size:0.9rem;">⚠ Погодные предупреждения (как в Windows 11)</strong>
+          <div class="toggle-row">
+            <span>Показывать погодные предупреждения (шторм, гололёд, гроза, снегопад, туман)</span>
+            <input type="checkbox" id="weatherAlertsEnabled">
+          </div>
+          <div class="toggle-row">
+            <span>Также сообщать о приближении обычных осадков (дождь / снег в ближайшие 9 ч)</span>
+            <input type="checkbox" id="showUpcomingPrecip">
+          </div>
+          <div class="field">
+            <label for="previewWeatherAlert">👁 Предпросмотр предупреждения в студии</label>
+            <select id="previewWeatherAlert">
+              <option value="">Реальные данные погоды (авто по Open-Meteo)</option>
+              <option value="wind">🟧 Штормовое предупреждение (ветер до 21 м/с)</option>
+              <option value="hail">🟥 Гроза с градом (красный уровень)</option>
+              <option value="thunder">🟧 Предупреждение о грозе</option>
+              <option value="ice">🟧 Предупреждение о гололёде</option>
+              <option value="snow">🟧 Сильный снегопад</option>
+              <option value="rain">🟧 Сильный дождь</option>
+              <option value="fog">🟨 Предупреждение о тумане</option>
+              <option value="cold">🟧 Сильный мороз (-28°C)</option>
+              <option value="heat">🟧 Сильная жара (+34°C)</option>
+            </select>
+          </div>
+        </div>
       </section>
 
       <!-- TAB: RADAR THREATS -->
@@ -574,7 +727,16 @@
           <input type="checkbox" id="radarEnabled">
         </div>
         <div class="toggle-row">
-          <span>Показывать иконки, когда угроз нет («Чисто»)</span>
+          <span>Показывать иконки ТОЛЬКО при угрозе в выбранном регионе / области</span>
+          <input type="checkbox" id="radarOnlyMyRegion">
+        </div>
+        <div class="field" id="radarRegionField">
+          <label for="radarMyRegion">Свой фильтр региона / области (пусто = авто по городу погоды)</label>
+          <input type="text" id="radarMyRegion" placeholder="Авто (например: Санкт-Петербург, Ленинградская)">
+          <span id="radarRegionAutoHint" style="font-size:0.76rem;color:var(--accent);"></span>
+        </div>
+        <div class="toggle-row" id="radarShowClearRow">
+          <span>Показывать плашки «Чисто», когда угроз нет (для режима всех регионов)</span>
           <input type="checkbox" id="radarShowWhenClear">
         </div>
         <div class="field-row">
@@ -615,7 +777,7 @@
             <input type="number" id="soundCooldownMin" min="1" max="60">
           </div>
         </div>
-        <div class="test-box">Расстояние в километрах считается автоматически от координат города, выбранного во вкладке «Погода». Нажмите или наведите на иконку БПЛА / Ракетной опасности на виджете, чтобы открыть подробный тултип.</div>
+        <div class="test-box">При включённом фильтре по региону иконки БПЛА, ракетной и авиационной опасности полностью скрыты в спокойное время (вместо них при непогоде показываются погодные предупреждения Windows 11) и появляются только если тревога объявлена в вашем городе или области.</div>
       </section>
 
       <!-- TAB: GEMINI -->
@@ -632,20 +794,41 @@
           <span>Озвучивать ответы Gemini голосом</span>
           <input type="checkbox" id="geminiSpeak">
         </div>
+        <div class="toggle-row">
+          <span>Продолжать диалог после ответа (без повторного «Привет, Гемени»)</span>
+          <input type="checkbox" id="geminiContinuous">
+        </div>
+        <div class="field">
+          <label for="geminiVoice">Голос Gemini (оригинальные голоса Gemini)</label>
+          <div style="display:flex;gap:8px;">
+            <select id="geminiVoice">
+              <option value="Aoede">Aoede — мягкий женский (стандартный Gemini)</option>
+              <option value="Zephyr">Zephyr — яркий, живой женский</option>
+              <option value="Leda">Leda — тёплый, спокойный женский</option>
+              <option value="Kore">Kore — уверенный, чёткий женский</option>
+              <option value="Puck">Puck — энергичный мужской</option>
+              <option value="Charon">Charon — глубокий, спокойный мужской</option>
+              <option value="Fenrir">Fenrir — выразительный мужской</option>
+              <option value="Orus">Orus — сдержанный мужской</option>
+            </select>
+            <button type="button" id="testGeminiVoiceBtn" title="Прослушать голос Gemini">🔊</button>
+          </div>
+          <span id="geminiVoiceStatus" style="font-size:0.75rem;color:var(--muted);"></span>
+        </div>
         <div class="field">
           <label for="geminiApiKey">Gemini API Key (из Google AI Studio)</label>
           <input type="text" id="geminiApiKey" placeholder="AIzaSy...">
         </div>
         <div class="field">
-          <label for="geminiModel">Модель Gemini</label>
+          <label for="geminiModel">Модель Gemini (проверенные для умной колонки)</label>
           <div style="display:flex;gap:8px;">
             <select id="geminiModel">
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash — ⭐ Для колонки · Бесплатно (лимит)</option>
-              <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite — ⚡ Сверхбыстрая · Бесплатно (лимит)</option>
-              <option value="gemini-2.5-pro">Gemini 2.5 Pro — 💎 Сложные задачи · Платно / жёсткий лимит</option>
-              <option value="gemini-2.0-flash">Gemini 2.0 Flash — 💬 Для диалогов · Бесплатно (лимит)</option>
+              <option value="gemini-3.8-live">Gemini 3.8 Live — ⭐ Мгновенный живой голос (~0.4с) · Бесплатно</option>
+              <option value="gemini-4-live">Gemini 4 Live — 🚀 Флагманский живой голос (~0.5с) · Бесплатно</option>
+              <option value="gemini-3.1-flash-live-preview">Gemini 3.1 Flash Live — ⚡ Лёгкий живой голос (~0.5с) · Бесплатно</option>
+              <option value="gemini-flash-lite-latest">Gemini 3.5 Flash-Lite — 💬 Текстовый режим (~0.8с) · Бесплатно</option>
             </select>
-            <button type="button" id="refreshGeminiModelsBtn" title="Загрузить доступные модели по ключу">🔄</button>
+            <button type="button" id="refreshGeminiModelsBtn" title="Проверить доступные модели для колонки">🔄</button>
           </div>
           <span id="geminiModelStatus" style="font-size:0.75rem;color:var(--muted);"></span>
         </div>

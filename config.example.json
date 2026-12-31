@@ -46,14 +46,21 @@
   },
   "weather": {
     "cityName": "Москва",
+    "regionName": "Москва",
     "latitude": 55.7558,
     "longitude": 37.6173,
     "updateIntervalMin": 15,
     "units": "celsius"
   },
+  "weatherAlerts": {
+    "enabled": true,
+    "showUpcomingPrecip": false
+  },
   "radar": {
     "enabled": true,
-    "showWhenClear": true,
+    "onlyMyRegion": true,
+    "myRegion": "",
+    "showWhenClear": false,
     "alertRadiusKm": 250,
     "pollIntervalSec": 60,
     "soundEnabled": false,
@@ -67,6 +74,12 @@
     "wakeWordEnabled": true,
     "speakReplies": true,
     "apiKey": "",
-    "model": "gemini-2.5-flash"
+    "model": "gemini-3.8-live",
+    "voice": "Aoede",
+    "continuousDialog": true
+  },
+  "updates": {
+    "repo": "Sh1lka/AuraDesk",
+    "token": ""
   }
 }

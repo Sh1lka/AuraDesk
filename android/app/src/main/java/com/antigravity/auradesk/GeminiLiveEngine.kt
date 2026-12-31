@@ -57,8 +57,8 @@ class GeminiLiveEngine(
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
     private val toolHttpClient = OkHttpClient.Builder()
-        .connectTimeout(3500, TimeUnit.MILLISECONDS)
-        .readTimeout(7000, TimeUnit.MILLISECONDS)
+        .connectTimeout(4000, TimeUnit.MILLISECONDS)
+        .readTimeout(15000, TimeUnit.MILLISECONDS)
         .build()
 
     private val configFile = File(context.filesDir, "config.json")
@@ -78,7 +78,7 @@ class GeminiLiveEngine(
     @Volatile private var pendingToolCalls = 0
     @Volatile private var toolResponsePendingModel = false
     @Volatile private var followUpDeadlineMs = 0L
-    @Volatile private var ambientRms = 180.0
+    @Volatile private var ambientRms = 110.0
     @Volatile private var tvNoiseFilter = "strong"
     private var agcGain = 2.2
     private var speechHoldUntilMs = 0L
@@ -305,34 +305,30 @@ class GeminiLiveEngine(
                     val absCloseMin: Double
                     val neededFrames: Int
                     val holdMs: Long
-                    val idleBgAtten: Double
                     when (filterMode) {
                         "strong" -> {
-                            openMult = 2.15
-                            closeMult = 1.38
-                            absOpenMin = 420.0
-                            absCloseMin = 240.0
-                            neededFrames = 3
-                            holdMs = 520L
-                            idleBgAtten = 0.14
+                            openMult = 1.55
+                            closeMult = 1.22
+                            absOpenMin = 175.0
+                            absCloseMin = 105.0
+                            neededFrames = 2
+                            holdMs = 780L
                         }
                         "medium" -> {
-                            openMult = 1.68
-                            closeMult = 1.25
-                            absOpenMin = 290.0
-                            absCloseMin = 180.0
-                            neededFrames = 2
-                            holdMs = 460L
-                            idleBgAtten = 0.25
+                            openMult = 1.38
+                            closeMult = 1.15
+                            absOpenMin = 135.0
+                            absCloseMin = 85.0
+                            neededFrames = 1
+                            holdMs = 720L
                         }
                         else -> {
-                            openMult = 1.25
-                            closeMult = 1.12
-                            absOpenMin = 150.0
-                            absCloseMin = 110.0
+                            openMult = 1.20
+                            closeMult = 1.08
+                            absOpenMin = 95.0
+                            absCloseMin = 65.0
                             neededFrames = 1
-                            holdMs = 340L
-                            idleBgAtten = 0.65
+                            holdMs = 600L
                         }
                     }
 
@@ -347,7 +343,7 @@ class GeminiLiveEngine(
                             speechHoldUntilMs = now + holdMs
                         }
                     } else if (now < speechHoldUntilMs && aboveClose) {
-                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 240L)
+                        speechHoldUntilMs = maxOf(speechHoldUntilMs, now + 320L)
                     } else if (now >= speechHoldUntilMs) {
                         onsetFrames = 0
                     }
@@ -357,19 +353,20 @@ class GeminiLiveEngine(
                     // Adaptive room/TV noise floor tracking only when user speech gate is closed
                     if (!speechActive && !aboveOpen) {
                         ambientRms = if (rawRms < ambientRms) {
-                            (ambientRms * 0.96 + rawRms * 0.04).coerceAtLeast(80.0)
+                            (ambientRms * 0.95 + rawRms * 0.05).coerceAtLeast(65.0)
                         } else {
-                            (ambientRms * 0.97 + rawRms * 0.03).coerceAtMost(1600.0)
+                            (ambientRms * 0.982 + rawRms * 0.018).coerceAtMost(650.0)
                         }
                     }
 
                     if (!inLiveMode) {
                         liveGateOpen = false
                         preRollFrames.clear()
+                        // Keep far-field pickup active for local Vosk wake-word; TV doesn't speak wake-word
                         val targetGain = if (speechActive) {
-                            (3800.0 / rawRms.coerceAtLeast(140.0)).coerceIn(2.2, 4.4)
+                            (4000.0 / rawRms.coerceAtLeast(110.0)).coerceIn(2.6, 5.0)
                         } else {
-                            idleBgAtten
+                            2.4
                         }
                         agcGain = agcGain * 0.6 + targetGain * 0.4
                         applyGainInPlace(buf, n, agcGain)
@@ -425,7 +422,7 @@ class GeminiLiveEngine(
                                 sendPcmChunk(chunk)
                             }
                         } else {
-                            val liveTargetGain = (3200.0 / rawRms.coerceAtLeast(160.0)).coerceIn(1.6, 3.6)
+                            val liveTargetGain = (4000.0 / rawRms.coerceAtLeast(120.0)).coerceIn(2.0, 5.0)
                             agcGain = agcGain * 0.6 + liveTargetGain * 0.4
 
                             if (!liveGateOpen) {
@@ -463,7 +460,7 @@ class GeminiLiveEngine(
 
     private fun applyHighPassInPlace(bytes: ByteArray, len: Int) {
         val count = len / 2
-        val alpha = 0.933 // ~175 Hz @ 16 kHz high-pass filter
+        val alpha = 0.964 // ~95 Hz @ 16 kHz gentle high-pass: removes speaker boom without dulling distant speech
         var prevIn = hpPrevIn
         var prevOut = hpPrevOut
         for (i in 0 until count) {
@@ -579,9 +576,8 @@ class GeminiLiveEngine(
                     setupInner.put("realtimeInputConfig", JSONObject().put(
                         "automaticActivityDetection",
                         JSONObject()
-                            .put("startOfSpeechSensitivity", "START_SENSITIVITY_LOW")
                             .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                            .put("prefixPaddingMs", 120)
+                            .put("prefixPaddingMs", 150)
                             .put("silenceDurationMs", 550)
                     ))
                 }

@@ -332,7 +332,17 @@
 
   // GitHub Update Check & OTA
   let latestApkUrl = '';
+  let latestApkSize = 0;
   let otaPollTimer = null;
+  let otaBusy = false;
+
+  function setOtaButtonsDisabled(disabled) {
+    otaBusy = disabled;
+    const otaHdrBtn = document.getElementById('otaInstallHeaderBtn');
+    const otaCardBtn = document.getElementById('otaGithubBtn');
+    if (otaHdrBtn) otaHdrBtn.disabled = disabled;
+    if (otaCardBtn) otaCardBtn.disabled = disabled;
+  }
 
   function pollOtaStatus() {
     if (otaPollTimer) clearInterval(otaPollTimer);
@@ -342,18 +352,25 @@
         const r = await fetch('/api/update-status', { cache: 'no-store' });
         const d = await r.json();
         if (stEl) {
-          stEl.textContent = `📲 OTA: ${d.message || d.state}${d.progress ? ` (${d.progress}%)` : ''}`;
-          stEl.style.color = d.state === 'error' ? 'var(--danger)' : (d.state === 'installed' ? 'var(--success)' : 'var(--accent)');
+          const msg = d.message || d.state || '';
+          const showPct = d.state === 'downloading' && d.progress > 0 && !msg.includes('%');
+          stEl.textContent = `📲 OTA: ${msg}${showPct ? ` (${d.progress}%)` : ''}`;
+          stEl.style.color = d.state === 'error'
+            ? 'var(--danger)'
+            : ((d.state === 'installed' || d.state === 'confirm_required') ? 'var(--success)' : 'var(--accent)');
         }
-        if (d.state === 'installed' || d.state === 'error' || d.state === 'confirm_required' || d.state === 'permission_required') {
+        if (d.state === 'installed' || d.state === 'error' || d.state === 'confirm_required' || d.state === 'permission_required' || d.state === 'idle') {
           clearInterval(otaPollTimer);
           otaPollTimer = null;
+          setOtaButtonsDisabled(false);
         }
       } catch (_) {}
-    }, 800);
+    }, 600);
   }
 
   async function startOtaFromGithub() {
+    if (otaBusy) return;
+    setOtaButtonsDisabled(true);
     const stEl = document.getElementById('otaStatusText');
     if (stEl) { stEl.textContent = '📲 OTA: запуск загрузки с GitHub…'; stEl.style.color = 'var(--accent)'; }
     try {
@@ -362,6 +379,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           apkUrl: latestApkUrl,
+          apkSize: latestApkSize,
           token: cfg.updates?.token || ''
         })
       });
@@ -369,6 +387,7 @@
       if (!d.ok) throw new Error(d.error || 'Ошибка запуска OTA');
       pollOtaStatus();
     } catch (err) {
+      setOtaButtonsDisabled(false);
       if (stEl) { stEl.textContent = '📲 OTA ошибка: ' + err.message; stEl.style.color = 'var(--danger)'; }
     }
   }
@@ -415,6 +434,7 @@
         verBadge.textContent = 'v' + d.currentVersion;
       }
       latestApkUrl = d.apkUrl || '';
+      latestApkSize = Number(d.apkSize || 0);
       if (d.ok && d.updateAvailable && upPill) {
         upPill.textContent = `🆕 Доступна v${d.latestVersion}`;
         upPill.href = d.releaseUrl || `https://github.com/${d.repo || 'Sh1lka/AuraDesk'}/releases`;

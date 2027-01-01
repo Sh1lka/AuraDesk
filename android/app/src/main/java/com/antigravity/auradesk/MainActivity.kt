@@ -26,6 +26,11 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 class MainActivity : Activity() {
+    companion object {
+        @Volatile var isForeground: Boolean = false
+            private set
+    }
+
     private lateinit var webView: WebView
     private val mainHandler = Handler(Looper.getMainLooper())
     private var liveEngine: GeminiLiveEngine? = null
@@ -38,23 +43,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private val otaLaunchReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            @Suppress("DEPRECATION")
-            val installIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent?.getParcelableExtra("installIntent", Intent::class.java)
-            } else {
-                intent?.getParcelableExtra("installIntent")
-            } ?: return
-            try {
-                startActivity(installIntent)
-            } catch (_: Exception) {}
-        }
-    }
-
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        OtaUpdater.cleanupOldApks(applicationContext)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
 
@@ -105,13 +97,10 @@ class MainActivity : Activity() {
 
         setContentView(webView)
         val filter = IntentFilter("com.antigravity.auradesk.CONFIG_UPDATED")
-        val otaFilter = IntentFilter("com.antigravity.auradesk.LAUNCH_OTA_INTENT")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(configReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            registerReceiver(otaLaunchReceiver, otaFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(configReceiver, filter)
-            registerReceiver(otaLaunchReceiver, otaFilter)
         }
         webView.postDelayed({
             webView.loadUrl("http://127.0.0.1:8787/?_t=${System.currentTimeMillis()}")
@@ -201,6 +190,18 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        isForeground = true
+        OtaUpdater.attachForegroundActivity(this)
+        hideSystemUi()
+    }
+
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemUi()
@@ -219,8 +220,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        isForeground = false
+        OtaUpdater.attachForegroundActivity(null)
         try { unregisterReceiver(configReceiver) } catch (_: Exception) {}
-        try { unregisterReceiver(otaLaunchReceiver) } catch (_: Exception) {}
         liveEngine?.stopAll()
         liveEngine = null
         super.onDestroy()

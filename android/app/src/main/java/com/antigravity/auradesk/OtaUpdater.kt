@@ -1,9 +1,8 @@
 package com.antigravity.auradesk
 
-import android.app.PendingIntent
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -11,8 +10,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -24,12 +23,44 @@ object OtaUpdater {
     @Volatile var message: String = ""
         private set
 
+    @Volatile private var activityRef: WeakReference<Activity>? = null
+    @Volatile private var lastDownloadedUrl: String = ""
+    @Volatile private var lastDownloadedSize: Long = 0L
+
     private val executor = Executors.newSingleThreadExecutor()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+
+    fun attachForegroundActivity(activity: Activity?) {
+        activityRef = if (activity != null) WeakReference(activity) else null
+    }
+
+    fun cleanupOldApks(context: Context, keepFileName: String? = null) {
+        val dirs = listOf(
+            File(context.cacheDir, "ota"),
+            context.cacheDir,
+            context.filesDir
+        )
+        for (dir in dirs) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            dir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                val name = file.name
+                val isApk = name.endsWith(".apk", ignoreCase = true) ||
+                    name.endsWith(".apk.tmp", ignoreCase = true)
+                if (isApk && (keepFileName == null || !name.equals(keepFileName, ignoreCase = true))) {
+                    try { file.delete() } catch (_: Exception) {}
+                }
+            }
+        }
+        if (keepFileName == null) {
+            lastDownloadedUrl = ""
+            lastDownloadedSize = 0L
+        }
+    }
 
     fun updateState(newState: String, newProgress: Int, newMessage: String) {
         state = newState
@@ -43,13 +74,26 @@ object OtaUpdater {
         .put("progress", progress)
         .put("message", message)
 
-    fun startFromUrl(context: Context, apkUrl: String, authToken: String = "") {
+    fun startFromUrl(context: Context, apkUrl: String, authToken: String = "", expectedSize: Long = 0L) {
         if (state == "downloading" || state == "installing") return
+        val appCtx = context.applicationContext
+        val otaDir = File(appCtx.cacheDir, "ota").apply { mkdirs() }
+        val outFile = File(otaDir, "AuraDesk-update.apk")
+
+        if (apkUrl == lastDownloadedUrl &&
+            outFile.exists() &&
+            outFile.length() >= 100_000L &&
+            (expectedSize <= 0L || outFile.length() == expectedSize)
+        ) {
+            installApkFile(appCtx, outFile)
+            return
+        }
+
         updateState("downloading", 1, "Загрузка APK…")
         executor.execute {
+            val tmpFile = File(otaDir, "AuraDesk-update.apk.tmp")
             try {
-                val otaDir = File(context.cacheDir, "ota").apply { mkdirs() }
-                val outFile = File(otaDir, "AuraDesk-update.apk")
+                cleanupOldApks(appCtx)
                 val reqBuilder = Request.Builder()
                     .url(apkUrl)
                     .header("User-Agent", "AuraDesk/${AuraWebServer.APP_VERSION}")
@@ -65,26 +109,53 @@ object OtaUpdater {
                         throw IllegalStateException("HTTP ${resp.code} при скачивании APK")
                     }
                     val body = resp.body ?: throw IllegalStateException("Пустой ответ сервера")
-                    val total = body.contentLength()
+                    val contentLen = body.contentLength()
+                    val total = if (contentLen > 0L) contentLen else expectedSize
                     body.byteStream().use { input ->
-                        FileOutputStream(outFile).use { output ->
-                            val buf = ByteArray(16384)
+                        FileOutputStream(tmpFile).use { output ->
+                            val buf = ByteArray(32768)
                             var downloaded = 0L
+                            var lastUiMs = 0L
                             while (true) {
                                 val n = input.read(buf)
                                 if (n <= 0) break
                                 output.write(buf, 0, n)
                                 downloaded += n
-                                if (total > 0) {
-                                    val pct = ((downloaded * 95) / total).toInt().coerceIn(1, 95)
-                                    updateState("downloading", pct, "Скачано ${(downloaded / 1024)} КБ…")
+                                val now = System.currentTimeMillis()
+                                if (now - lastUiMs >= 250L || (total > 0L && downloaded >= total)) {
+                                    lastUiMs = now
+                                    val mbDone = String.format(java.util.Locale.US, "%.1f", downloaded / (1024.0 * 1024.0))
+                                    val pct = if (total > 0L) {
+                                        ((downloaded * 96) / total).toInt().coerceIn(1, 96)
+                                    } else {
+                                        minOf(95, 5 + (downloaded / (1024L * 1024L)).toInt())
+                                    }
+                                    val label = if (total > 0L) {
+                                        val mbTotal = String.format(java.util.Locale.US, "%.1f", total / (1024.0 * 1024.0))
+                                        "Скачано $mbDone / $mbTotal МБ ($pct%)"
+                                    } else {
+                                        "Скачано $mbDone МБ…"
+                                    }
+                                    updateState("downloading", pct, label)
                                 }
                             }
+                            output.flush()
                         }
                     }
                 }
-                installApkFile(context.applicationContext, outFile)
+                if (!tmpFile.exists() || tmpFile.length() < 100_000L) {
+                    throw IllegalStateException("Скачанный APK повреждён или пуст")
+                }
+                if (outFile.exists()) outFile.delete()
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                lastDownloadedUrl = apkUrl
+                lastDownloadedSize = outFile.length()
+                installApkFile(appCtx, outFile)
             } catch (e: Exception) {
+                try { tmpFile.delete() } catch (_: Exception) {}
                 updateState("error", 0, e.message ?: "Ошибка загрузки")
             }
         }
@@ -107,23 +178,27 @@ object OtaUpdater {
         }
 
         updateState("confirm_required", 100, "Открытие окна установки на смартфоне…")
+        val fgAct = activityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed && MainActivity.isForeground }
+        if (fgAct != null) {
+            fgAct.runOnUiThread {
+                launchInstallerDirect(fgAct, apkFile, fromActivity = true)
+            }
+            return
+        }
+        launchInstallerDirect(context, apkFile, fromActivity = false)
+    }
+
+    private fun launchInstallerDirect(ctx: Context, apkFile: File, fromActivity: Boolean) {
         try {
             val apkUri = OtaApkProvider.getApkUri(apkFile.name)
             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(apkUri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!fromActivity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
             }
-            // Ask foreground MainActivity to launch the installer (avoids MIUI background-start block)
-            context.sendBroadcast(
-                Intent("com.antigravity.auradesk.LAUNCH_OTA_INTENT")
-                    .setPackage(context.packageName)
-                    .putExtra("installIntent", installIntent)
-            )
-            // Also try direct launch as fallback if MainActivity isn't currently resumed
-            try {
-                context.startActivity(installIntent)
-            } catch (_: Exception) {}
+            ctx.startActivity(installIntent)
         } catch (e: Exception) {
             updateState("error", 0, e.message ?: "Ошибка запуска установщика")
         }

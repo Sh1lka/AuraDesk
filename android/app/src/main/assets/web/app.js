@@ -1455,26 +1455,17 @@
   ['mousemove', 'touchstart', 'click'].forEach((evt) => window.addEventListener(evt, pokeHud, { passive: true }));
   pokeHud();
 
-  loadConfig();
-  if (!isPreview) {
-    setInterval(loadConfig, 2500);
-    setInterval(() => {
-      if (config.weather?.locationMode !== 'city') refreshPhoneLocation(true);
-    }, 30 * 60 * 1000);
-    requestWakeLock();
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') requestWakeLock();
-    });
-  }
-
   // Automatic OTA update indicator right on the clock screen
   const otaBannerBtn = document.getElementById('otaBannerBtn');
   const otaBannerText = document.getElementById('otaBannerText');
   let screenLatestApkUrl = '';
+  let screenLatestApkSize = 0;
+  let screenLatestVersion = '';
   let screenOtaTimer = null;
+  let screenOtaBusy = false;
 
   async function checkScreenOtaUpdate() {
-    if (!otaBannerBtn || !otaBannerText) return;
+    if (!otaBannerBtn || !otaBannerText || screenOtaBusy) return;
     try {
       const qs = new URLSearchParams();
       if (config.updates?.repo) qs.set('repo', config.updates.repo);
@@ -1483,47 +1474,85 @@
       const d = await r.json();
       if (d.ok && d.updateAvailable) {
         screenLatestApkUrl = d.apkUrl || '';
+        screenLatestApkSize = Number(d.apkSize || 0);
+        screenLatestVersion = d.latestVersion || '';
         otaBannerText.textContent = `⬆ Доступна v${d.latestVersion}`;
         otaBannerBtn.hidden = false;
-      } else {
+      } else if (d.ok && !d.updateAvailable) {
+        screenLatestApkUrl = '';
+        screenLatestApkSize = 0;
+        screenLatestVersion = '';
         otaBannerBtn.hidden = true;
       }
     } catch (_) {}
   }
 
+  function pollScreenOtaStatus() {
+    if (screenOtaTimer) clearInterval(screenOtaTimer);
+    screenOtaTimer = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/update-status', { cache: 'no-store' });
+        const st = await sr.json();
+        if (otaBannerText && st.message) otaBannerText.textContent = `📲 ${st.message}`;
+        if (st.state === 'error' || st.state === 'confirm_required' || st.state === 'permission_required' || st.state === 'idle') {
+          clearInterval(screenOtaTimer);
+          screenOtaTimer = null;
+          screenOtaBusy = false;
+          if (st.state === 'confirm_required' && otaBannerText) {
+            otaBannerText.textContent = `📲 Установите v${screenLatestVersion || ''} в окне Android`;
+          }
+        }
+      } catch (_) {}
+    }, 600);
+  }
+
   if (otaBannerBtn) {
     otaBannerBtn.addEventListener('click', async () => {
+      if (screenOtaBusy) return;
       if (!screenLatestApkUrl) {
         location.href = 'settings.html';
         return;
       }
+      screenOtaBusy = true;
       if (otaBannerText) otaBannerText.textContent = '⬇ Подготовка загрузки…';
       try {
         const r = await fetch('/api/update-install', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ apkUrl: screenLatestApkUrl, token: config.updates?.token || '' })
+          body: JSON.stringify({
+            apkUrl: screenLatestApkUrl,
+            apkSize: screenLatestApkSize,
+            token: config.updates?.token || ''
+          })
         });
         const d = await r.json();
         if (!d.ok) throw new Error(d.error || 'Ошибка OTA');
-        if (screenOtaTimer) clearInterval(screenOtaTimer);
-        screenOtaTimer = setInterval(async () => {
-          try {
-            const sr = await fetch('/api/update-status', { cache: 'no-store' });
-            const st = await sr.json();
-            if (otaBannerText && st.message) otaBannerText.textContent = `📲 ${st.message}`;
-            if (st.state === 'error' || st.state === 'confirm_required' || st.state === 'permission_required' || st.state === 'idle') {
-              clearInterval(screenOtaTimer);
-              screenOtaTimer = null;
-            }
-          } catch (_) {}
-        }, 800);
+        pollScreenOtaStatus();
       } catch (e) {
+        screenOtaBusy = false;
         if (otaBannerText) otaBannerText.textContent = '⚠ ' + (e.message || 'Ошибка');
       }
     });
-    setTimeout(checkScreenOtaUpdate, 4000);
-    setInterval(checkScreenOtaUpdate, 20 * 60 * 1000);
+  }
+
+  loadConfig().finally(() => {
+    if (!isPreview && otaBannerBtn) {
+      checkScreenOtaUpdate();
+      setInterval(checkScreenOtaUpdate, 2 * 60 * 1000);
+    }
+  });
+  if (!isPreview) {
+    setInterval(loadConfig, 2500);
+    setInterval(() => {
+      if (config.weather?.locationMode !== 'city') refreshPhoneLocation(true);
+    }, 30 * 60 * 1000);
+    requestWakeLock();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        requestWakeLock();
+        checkScreenOtaUpdate();
+      }
+    });
   }
 
   setInterval(updateClock, 250);

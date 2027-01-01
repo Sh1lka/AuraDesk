@@ -37,7 +37,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class AuraWebServer(private val context: Context, private val port: Int = 8787) {
     companion object {
-        const val APP_VERSION = "1.0.19"
+        const val APP_VERSION = "1.0.20"
         const val GITHUB_REPO = "Sh1lka/AuraDesk"
         private const val TUYA_CLIENT_ID = "HA_3y9q4ak7g4ephrvke"
         private const val TUYA_LOGIN_BASE = "https://apigw.iotbing.com"
@@ -63,6 +63,7 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
 
     fun start() {
         if (running) return
+        OtaUpdater.cleanupOldApks(context)
         ensureSeedConfig()
         running = true
         executor.execute {
@@ -449,16 +450,18 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
             JSONObject()
         }
         var apkUrl = bodyObj.optString("apkUrl", "").trim()
+        var apkSize = bodyObj.optLong("apkSize", 0L)
         val token = bodyObj.optString("token", "").trim().ifEmpty { getUpdateToken() }
-        if (apkUrl.isEmpty()) {
+        if (apkUrl.isEmpty() || apkSize <= 0L) {
             val info = checkGithubUpdate()
-            apkUrl = info.optString("apkUrl", "").trim()
+            if (apkUrl.isEmpty()) apkUrl = info.optString("apkUrl", "").trim()
+            if (apkSize <= 0L) apkSize = info.optLong("apkSize", 0L)
         }
         if (apkUrl.isEmpty()) {
             sendJson(out, 400, JSONObject().put("ok", false).put("error", "В последнем релизе GitHub не найден файл .apk"))
             return
         }
-        OtaUpdater.startFromUrl(context, apkUrl, token)
+        OtaUpdater.startFromUrl(context, apkUrl, token, apkSize)
         sendJson(out, 200, JSONObject().put("ok", true).put("state", OtaUpdater.state))
     }
 
@@ -467,10 +470,12 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
             sendJson(out, 400, JSONObject().put("ok", false).put("error", "Некорректный размер APK"))
             return
         }
+        OtaUpdater.cleanupOldApks(context)
         val otaDir = File(context.cacheDir, "ota").apply { mkdirs() }
+        val tmpFile = File(otaDir, "AuraDesk-upload.apk.tmp")
         val outFile = File(otaDir, "AuraDesk-upload.apk")
-        java.io.FileOutputStream(outFile).use { fos ->
-            val buf = ByteArray(16384)
+        java.io.FileOutputStream(tmpFile).use { fos ->
+            val buf = ByteArray(32768)
             var remaining = contentLength
             while (remaining > 0) {
                 val n = input.read(buf, 0, minOf(buf.size, remaining))
@@ -478,6 +483,12 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                 fos.write(buf, 0, n)
                 remaining -= n
             }
+            fos.flush()
+        }
+        if (outFile.exists()) outFile.delete()
+        if (!tmpFile.renameTo(outFile)) {
+            tmpFile.copyTo(outFile, overwrite = true)
+            tmpFile.delete()
         }
         OtaUpdater.installApkFile(context.applicationContext, outFile)
         sendJson(out, 200, OtaUpdater.getStatusJson())

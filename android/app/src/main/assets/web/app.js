@@ -892,7 +892,7 @@
     const w = config.weather;
     const loc = getEffectiveWeatherLocation();
     const unitParam = w.units === 'fahrenheit' ? '&temperature_unit=fahrenheit' : '';
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=3${unitParam}`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=6${unitParam}`;
 
     try {
       const res = await fetch(url);
@@ -956,19 +956,23 @@
       el.outdoorMeta.innerHTML = chips.join('');
 
       if (data.daily && data.daily.time) {
-        el.forecastStrip.innerHTML = data.daily.time.map((dateStr, idx) => {
+        el.forecastStrip.innerHTML = data.daily.time.slice(0, 6).map((dateStr, idx) => {
           const d = new Date(dateStr + 'T12:00:00');
           const dayName = idx === 0 ? 'Сегодня' : d.toLocaleDateString('ru-RU', { weekday: 'short' });
+          const shortDate = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace(/\.$/, '');
           const maxT = Math.round(data.daily.temperature_2m_max[idx]);
           const minT = Math.round(data.daily.temperature_2m_min[idx]);
           const code = data.daily.weather_code[idx];
+          const dayInfo = WeatherIcons.getWmoInfo(code);
           return `
             <div class="forecast-item">
-              <div>
-                <div class="forecast-day">${dayName}</div>
-                <div class="forecast-temps">${maxT}°<span>${minT}°</span></div>
+              <div class="forecast-head">
+                <span class="forecast-day">${dayName}</span>
+                <span class="forecast-date">${shortDate}</span>
               </div>
               <div class="forecast-icon">${WeatherIcons.getWeatherSvg(code, 1, config.theme.animatedIcons)}</div>
+              <div class="forecast-temps">${maxT}°<span>/ ${minT}°</span></div>
+              <div class="forecast-cond">${dayInfo.label}</div>
             </div>
           `;
         }).join('');

@@ -1,7 +1,7 @@
 (function () {
   const DEFAULT_CONFIG = {
     clock: { format24h: true, showSeconds: true, blinkColon: true, showDate: true, showWeekday: true, fontFamily: 'Outfit', clockScale: 1.0 },
-    layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, burnInProtection: true, nightAutoMode: 'light', nightTemplate: 'ambient', nightTheme: 'amoled', nightDimEnabled: true, nightLuxThreshold: 8, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.45 },
+    layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, showPressure: true, burnInProtection: true, nightAutoMode: 'light', nightTemplate: 'ambient', nightTheme: 'amoled', nightDimEnabled: true, nightLuxThreshold: 8, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.45 },
     theme: { preset: 'amoled', bgStyle: 'pure-black', accentColor: '#38bdf8', indoorColor: '#34d399', outdoorColor: '#fbbf24', textColor: '#f8fafc', animatedIcons: true, glowIntensity: 0.55 },
     sensor: { mode: 'tuya-sharing', ip: '192.168.1.66', port: 6668, path: '/', deviceId: '', localKey: '', tuyaUserCode: '', tempKey: 'temperature', humidityKey: 'humidity', pollIntervalSec: 15, tempOffset: 0.0, demoFallback: true, roomLabel: 'Дома' },
     weather: { locationMode: 'auto', cityName: 'Москва', regionName: '', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
@@ -133,6 +133,7 @@
     bindValue('showForecast', () => cfg.layout.showForecast, (v) => (cfg.layout.showForecast = v));
     bindValue('showHumidity', () => cfg.layout.showHumidity, (v) => (cfg.layout.showHumidity = v));
     bindValue('showWind', () => cfg.layout.showWind, (v) => (cfg.layout.showWind = v));
+    bindValue('showPressure', () => cfg.layout.showPressure !== false, (v) => (cfg.layout.showPressure = v));
     bindValue('burnInProtection', () => cfg.layout.burnInProtection, (v) => (cfg.layout.burnInProtection = v));
     if (!cfg.layout.nightAutoMode) {
       cfg.layout.nightAutoMode = cfg.layout.nightDimEnabled ? 'schedule' : 'light';

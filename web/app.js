@@ -14,6 +14,7 @@
       showForecast: true,
       showHumidity: true,
       showWind: true,
+      showPressure: true,
       burnInProtection: true,
       nightAutoMode: 'light',
       nightTemplate: 'ambient',
@@ -962,7 +963,7 @@
     const w = config.weather;
     const loc = getEffectiveWeatherLocation();
     const unitParam = w.units === 'fahrenheit' ? '&temperature_unit=fahrenheit' : '';
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=6${unitParam}`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,surface_pressure&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=6${unitParam}`;
 
     try {
       const res = await fetch(url);
@@ -996,7 +997,10 @@
         });
         const srHm = String(data.daily?.sunrise?.[0] || '').slice(11, 16);
         const ssHm = String(data.daily?.sunset?.[0] || '').slice(11, 16);
+        const hpaCtx = Number(cur.pressure_msl ?? cur.surface_pressure);
+        const mmhgCtx = Number.isFinite(hpaCtx) && hpaCtx > 0 ? Math.round(hpaCtx * 0.750062) : null;
         globalThis.__auraWeatherContext =
+          (mmhgCtx ? `Давление сейчас: ${mmhgCtx} мм рт. ст. ` : '') +
           `Почасовой прогноз: ${hourlySteps.join('; ')}. ` +
           `По дням: ${dailySteps.join('; ')}. ` +
           (srHm && ssHm ? `Восход ${srHm}, закат ${ssHm}.` : '');
@@ -1023,6 +1027,13 @@
       const chips = [`<span class="meta-chip">Ощущ. ${Math.round(cur.apparent_temperature)}°</span>`];
       if (config.layout.showHumidity) chips.push(`<span class="meta-chip">💧 ${Math.round(cur.relative_humidity_2m)}%</span>`);
       if (config.layout.showWind) chips.push(`<span class="meta-chip">💨 ${Math.round(cur.wind_speed_10m)} км/ч</span>`);
+      if (config.layout.showPressure !== false) {
+        const hpa = Number(cur.pressure_msl ?? cur.surface_pressure);
+        if (Number.isFinite(hpa) && hpa > 0) {
+          const mmhg = Math.round(hpa * 0.750062);
+          chips.push(`<span class="meta-chip" title="Атмосферное давление: ${Math.round(hpa)} гПа">⏲ ${mmhg} мм</span>`);
+        }
+      }
       el.outdoorMeta.innerHTML = chips.join('');
 
       if (data.daily && data.daily.time) {

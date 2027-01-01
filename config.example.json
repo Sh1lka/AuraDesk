@@ -13,6 +13,7 @@
     "showForecast": true,
     "showHumidity": true,
     "showWind": true,
+    "showPressure": true,
     "burnInProtection": true,
     "nightAutoMode": "light",
     "nightTemplate": "ambient",

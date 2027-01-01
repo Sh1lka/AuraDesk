@@ -665,6 +665,7 @@
       Boolean(el.uavPill && !el.uavPill.hidden) ||
       Boolean(el.missilePill && !el.missilePill.hidden);
     el.threatsBar.hidden = !anyVisible;
+    el.widgetRoot?.classList.toggle('has-threats', anyVisible);
   }
 
   function getDemoWeatherAlert(demoCat) {

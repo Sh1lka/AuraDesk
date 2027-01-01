@@ -14,7 +14,11 @@
     "showHumidity": true,
     "showWind": true,
     "burnInProtection": true,
-    "nightDimEnabled": false,
+    "nightAutoMode": "light",
+    "nightTemplate": "ambient",
+    "nightTheme": "amoled",
+    "nightDimEnabled": true,
+    "nightLuxThreshold": 8,
     "nightStart": "23:00",
     "nightEnd": "07:00",
     "nightOpacity": 0.45

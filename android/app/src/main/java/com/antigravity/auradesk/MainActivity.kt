@@ -9,6 +9,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -29,11 +33,31 @@ class MainActivity : Activity() {
     companion object {
         @Volatile var isForeground: Boolean = false
             private set
+        @Volatile var hasLightSensor: Boolean = false
+            private set
+        @Volatile var ambientLux: Float = -1f
+            private set
     }
 
     private lateinit var webView: WebView
     private val mainHandler = Handler(Looper.getMainLooper())
     private var liveEngine: GeminiLiveEngine? = null
+    private var sensorManager: SensorManager? = null
+    private var lightSensor: Sensor? = null
+    private var lastLightEvalMs = 0L
+
+    private val lightSensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            val lux = event?.values?.firstOrNull() ?: return
+            ambientLux = lux
+            val now = System.currentTimeMillis()
+            if (now - lastLightEvalMs >= 500L) {
+                lastLightEvalMs = now
+                evalJs("window.onAmbientLight?.($lux);")
+            }
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     private val configReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -47,6 +71,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         OtaUpdater.cleanupOldApks(applicationContext)
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        hasLightSensor = (lightSensor != null)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUi()
 
@@ -80,6 +107,9 @@ class MainActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     hideSystemUi()
+                    if (ambientLux >= 0f) {
+                        evalJs("window.onAmbientLight?.($ambientLux);")
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -188,17 +218,27 @@ class MainActivity : Activity() {
         fun stopSpeaking() {
             liveEngine?.closeLiveSession(toIdle = true)
         }
+
+        @JavascriptInterface
+        fun getAmbientLux(): Float = ambientLux
+
+        @JavascriptInterface
+        fun hasAmbientLightSensor(): Boolean = hasLightSensor
     }
 
     override fun onResume() {
         super.onResume()
         isForeground = true
         OtaUpdater.attachForegroundActivity(this)
+        lightSensor?.let {
+            sensorManager?.registerListener(lightSensorListener, it, SensorManager.SENSOR_DELAY_NORMAL)
+        }
         hideSystemUi()
     }
 
     override fun onPause() {
         isForeground = false
+        sensorManager?.unregisterListener(lightSensorListener)
         super.onPause()
     }
 

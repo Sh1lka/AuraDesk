@@ -1,7 +1,7 @@
 (function () {
   const DEFAULT_CONFIG = {
     clock: { format24h: true, showSeconds: true, blinkColon: true, showDate: true, showWeekday: true, fontFamily: 'Outfit', clockScale: 1.0 },
-    layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, burnInProtection: true, nightAutoMode: 'off', nightTemplate: 'ambient', nightTheme: 'amoled', nightDimEnabled: false, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.65 },
+    layout: { mode: 'landscape', showForecast: true, showHumidity: true, showWind: true, burnInProtection: true, nightAutoMode: 'light', nightTemplate: 'ambient', nightTheme: 'amoled', nightDimEnabled: true, nightLuxThreshold: 8, nightStart: '23:00', nightEnd: '07:00', nightOpacity: 0.45 },
     theme: { preset: 'amoled', bgStyle: 'pure-black', accentColor: '#38bdf8', indoorColor: '#34d399', outdoorColor: '#fbbf24', textColor: '#f8fafc', animatedIcons: true, glowIntensity: 0.55 },
     sensor: { mode: 'tuya-sharing', ip: '192.168.1.66', port: 6668, path: '/', deviceId: '', localKey: '', tuyaUserCode: '', tempKey: 'temperature', humidityKey: 'humidity', pollIntervalSec: 15, tempOffset: 0.0, demoFallback: true, roomLabel: 'Дома' },
     weather: { locationMode: 'auto', cityName: 'Москва', regionName: '', latitude: 55.7558, longitude: 37.6173, updateIntervalMin: 15, units: 'celsius' },
@@ -81,6 +81,8 @@
     document.getElementById('glowVal').textContent = Math.round((cfg.theme.glowIntensity ?? 0.55) * 100) + '%';
     document.getElementById('scaleVal').textContent = Number(cfg.clock.clockScale || 1).toFixed(2).replace(/\.00$/, '.0') + 'x';
     document.getElementById('nightOpVal').textContent = Math.round((cfg.layout.nightOpacity ?? 0.65) * 100) + '%';
+    const luxValEl = document.getElementById('nightLuxVal');
+    if (luxValEl) luxValEl.textContent = (cfg.layout.nightLuxThreshold ?? 8) + ' лк';
     const sv = document.getElementById('soundVolVal');
     if (sv) sv.textContent = Math.round((cfg.radar.soundVolume ?? 0.7) * 100) + '%';
     const sunEl = document.getElementById('sunTimesInfo');
@@ -133,12 +135,13 @@
     bindValue('showWind', () => cfg.layout.showWind, (v) => (cfg.layout.showWind = v));
     bindValue('burnInProtection', () => cfg.layout.burnInProtection, (v) => (cfg.layout.burnInProtection = v));
     if (!cfg.layout.nightAutoMode) {
-      cfg.layout.nightAutoMode = cfg.layout.nightDimEnabled ? 'schedule' : 'off';
+      cfg.layout.nightAutoMode = cfg.layout.nightDimEnabled ? 'schedule' : 'light';
     }
     bindValue('nightAutoMode', () => cfg.layout.nightAutoMode, (v) => {
       cfg.layout.nightAutoMode = v;
       cfg.layout.nightDimEnabled = (v !== 'off');
     });
+    bindValue('nightLuxThreshold', () => cfg.layout.nightLuxThreshold ?? 8, (v) => (cfg.layout.nightLuxThreshold = Number(v) || 8), Number);
     bindValue('nightTemplate', () => cfg.layout.nightTemplate || 'ambient', (v) => (cfg.layout.nightTemplate = v));
     bindValue('nightTheme', () => cfg.layout.nightTheme || 'amoled', (v) => (cfg.layout.nightTheme = v));
     bindValue('nightStart', () => cfg.layout.nightStart, (v) => (cfg.layout.nightStart = v));
@@ -474,6 +477,27 @@
 
   document.getElementById('checkUpdatesBtn')?.addEventListener('click', () => checkUpdates(true));
   checkUpdates(false);
+
+  async function pollLightSensorInfo() {
+    const elInfo = document.getElementById('lightSensorLiveInfo');
+    if (!elInfo) return;
+    try {
+      const r = await fetch('/api/light', { cache: 'no-store' });
+      const d = await r.json();
+      if (d?.ok && d.available && Number(d.lux) >= 0) {
+        const thresh = Number(cfg.layout.nightLuxThreshold ?? 8);
+        const lux = Number(d.lux);
+        const stateText = lux <= thresh ? 'темно → ночь' : 'светло → день';
+        elInfo.textContent = `🔦 Сейчас: ${lux.toFixed(1)} лк (${stateText})`;
+        elInfo.style.color = lux <= thresh ? '#f87171' : 'var(--success)';
+      } else {
+        elInfo.textContent = '🔦 Датчик света: нет данных';
+        elInfo.style.color = 'var(--muted)';
+      }
+    } catch (_) {}
+  }
+  pollLightSensorInfo();
+  setInterval(pollLightSensorInfo, 2000);
 
   // Network URL display
   async function loadNetworkInfo() {

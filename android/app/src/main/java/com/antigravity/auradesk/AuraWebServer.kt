@@ -37,7 +37,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class AuraWebServer(private val context: Context, private val port: Int = 8787) {
     companion object {
-        const val APP_VERSION = "1.0.22"
+        const val APP_VERSION = "1.0.23"
         const val GITHUB_REPO = "Sh1lka/AuraDesk"
         private const val TUYA_CLIENT_ID = "HA_3y9q4ak7g4ephrvke"
         private const val TUYA_LOGIN_BASE = "https://apigw.iotbing.com"
@@ -207,6 +207,14 @@ class AuraWebServer(private val context: Context, private val port: Int = 8787) 
                     "/api/tuya/qr" -> handleTuyaQr(out, parseQuery(queryStr))
                     "/api/tuya/poll" -> handleTuyaPoll(out, parseQuery(queryStr))
                     "/api/sensor" -> handleSensor(out, parseQuery(queryStr))
+                    "/api/light" -> sendJson(
+                        out,
+                        200,
+                        JSONObject()
+                            .put("ok", true)
+                            .put("available", MainActivity.hasLightSensor)
+                            .put("lux", MainActivity.ambientLux.toDouble())
+                    )
                     "/api/location" -> handleLocation(out)
                     "/api/unihome/test" -> handleUniHomeTest(out, parseQuery(queryStr))
                     else -> serveStatic(out, path)

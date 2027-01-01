@@ -508,19 +508,27 @@
 
         <div style="border-top:1px solid var(--panel-border);padding-top:14px;display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:0.9rem;">🌙 Ночной пресет (время / закат и восход)</strong>
+            <strong style="font-size:0.9rem;">🌙 Ночной режим (датчик света / закат / время)</strong>
+            <span id="lightSensorLiveInfo" style="font-size:0.75rem;color:var(--success);">🔦 Освещённость: —</span>
             <span id="sunTimesInfo" style="font-size:0.75rem;color:var(--accent);">☀ — · 🌇 —</span>
           </div>
 
           <div class="field">
             <label for="nightAutoMode">Автопереключение на ночной пресет</label>
             <select id="nightAutoMode">
-              <option value="off">Выключено</option>
+              <option value="light">🔦 По датчику освещённости телефона (авто: темно / светло)</option>
+              <option value="light_or_schedule">🔦 По датчику освещённости ИЛИ по времени</option>
               <option value="sun">По закату и восходу солнца (авто по городу)</option>
               <option value="schedule">По времени (расписание ниже)</option>
               <option value="sun_or_schedule">Закат/восход ИЛИ по времени (что раньше)</option>
               <option value="sun_and_schedule">После заката И по времени (не раньше начала ночи)</option>
+              <option value="off">Выключено</option>
             </select>
+          </div>
+
+          <div class="field">
+            <label for="nightLuxThreshold">Порог темноты (датчик света): <span id="nightLuxVal">8 лк</span></label>
+            <input type="range" id="nightLuxThreshold" min="1" max="50" step="1">
           </div>
 
           <div class="field-row">

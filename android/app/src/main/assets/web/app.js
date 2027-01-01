@@ -15,13 +15,14 @@
       showHumidity: true,
       showWind: true,
       burnInProtection: true,
-      nightAutoMode: 'off',
+      nightAutoMode: 'light',
       nightTemplate: 'ambient',
       nightTheme: 'amoled',
-      nightDimEnabled: false,
+      nightDimEnabled: true,
+      nightLuxThreshold: 8,
       nightStart: '23:00',
       nightEnd: '07:00',
-      nightOpacity: 0.65
+      nightOpacity: 0.45
     },
     theme: {
       preset: 'amoled',
@@ -425,6 +426,72 @@
     return { polarNight: false, polarDay: false, sunriseMin: (sr + 1440) % 1440, sunsetMin: (ss + 1440) % 1440 };
   }
 
+  const lightState = {
+    available: false,
+    lux: null,
+    isDark: false,
+    pendingDark: null,
+    pendingSince: 0
+  };
+  let lightConfirmTimer = null;
+
+  function updateAmbientLux(rawLux) {
+    const lux = Number(rawLux);
+    if (!Number.isFinite(lux) || lux < 0) return;
+    lightState.available = true;
+    lightState.lux = lux;
+
+    const enterThresh = Math.max(1, Number(config.layout?.nightLuxThreshold ?? 8));
+    const exitThresh = Math.max(enterThresh + 8, Math.round(enterThresh * 2.2));
+    let desired = lightState.isDark;
+    if (!lightState.isDark && lux <= enterThresh) desired = true;
+    else if (lightState.isDark && lux >= exitThresh) desired = false;
+
+    if (desired === lightState.isDark) {
+      lightState.pendingDark = null;
+      if (lightConfirmTimer) {
+        clearTimeout(lightConfirmTimer);
+        lightConfirmTimer = null;
+      }
+      return;
+    }
+
+    const now = Date.now();
+    if (lightState.pendingDark !== desired) {
+      lightState.pendingDark = desired;
+      lightState.pendingSince = now;
+    }
+    const holdMs = 3000;
+    const elapsed = now - lightState.pendingSince;
+    if (elapsed >= holdMs) {
+      lightState.isDark = desired;
+      lightState.pendingDark = null;
+      applyPresentation();
+    } else if (!lightConfirmTimer) {
+      lightConfirmTimer = setTimeout(() => {
+        lightConfirmTimer = null;
+        if (lightState.lux !== null) updateAmbientLux(lightState.lux);
+      }, holdMs - elapsed + 50);
+    }
+  }
+
+  window.onAmbientLight = (lux) => updateAmbientLux(lux);
+
+  async function pollAmbientLight() {
+    try {
+      const bridgeLux = globalThis.AndroidVoice?.getAmbientLux?.();
+      if (typeof bridgeLux === 'number' && bridgeLux >= 0) {
+        updateAmbientLux(bridgeLux);
+        return;
+      }
+      const r = await fetch('/api/light', { cache: 'no-store' });
+      const d = await r.json();
+      if (d?.ok && d.available && Number(d.lux) >= 0) {
+        updateAmbientLux(d.lux);
+      }
+    } catch (_) {}
+  }
+
   function isNightActiveNow() {
     if (config._previewNight) return true;
     let mode = config.layout.nightAutoMode;
@@ -432,6 +499,7 @@
       mode = config.layout.nightDimEnabled ? 'schedule' : 'off';
     }
     if (mode === 'off') return false;
+    if (mode === 'light') return lightState.isDark;
 
     const now = new Date();
     const curMin = now.getHours() * 60 + now.getMinutes();
@@ -461,6 +529,7 @@
     if (mode === 'sun') return inSunNight;
     if (mode === 'sun_or_schedule') return inSunNight || inSchedule;
     if (mode === 'sun_and_schedule') return inSunNight && inSchedule;
+    if (mode === 'light_or_schedule') return lightState.isDark || inSchedule;
     return false;
   }
 
@@ -1533,6 +1602,10 @@
   }
 
   loadConfig().finally(() => {
+    if (!isPreview) {
+      pollAmbientLight();
+      setInterval(pollAmbientLight, 4000);
+    }
     if (!isPreview && otaBannerBtn) {
       checkScreenOtaUpdate();
       setInterval(checkScreenOtaUpdate, 2 * 60 * 1000);

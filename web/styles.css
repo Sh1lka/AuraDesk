@@ -593,22 +593,22 @@ html, body {
 
 .ota-banner-pill {
   position: fixed;
-  top: 14px;
-  left: 16px;
-  z-index: 35;
+  top: 12px;
+  left: 14px;
+  z-index: 40;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 7px 14px;
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(16, 185, 129, 0.28));
-  border: 1px solid rgba(56, 189, 248, 0.55);
-  color: #e0f2fe;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.36), rgba(16, 185, 129, 0.34));
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  color: #f0f9ff;
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   backdrop-filter: blur(12px);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
   transition: transform 0.2s ease, opacity 0.3s ease;
 }
 .ota-banner-pill[hidden] { display: none !important; }
@@ -1036,43 +1036,53 @@ html, body {
   100% { transform: scaleY(1.25); opacity: 1; }
 }
 
-/* Gemini Assistant Preferred Larger Pill & Active Bar */
+/* Gemini Assistant Transparent Idle Pill & Active Bar */
 .gemini-dock {
   position: fixed;
-  bottom: 14px;
-  right: 18px;
-  max-width: calc(100vw - 36px);
+  bottom: 10px;
+  right: 14px;
+  max-width: calc(100vw - 28px);
   z-index: 30;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
-  padding: 12px 22px 12px 15px;
-  border-radius: 28px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1.5px solid rgba(155, 114, 203, 0.48);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  gap: 8px;
+  padding: 7px 14px 7px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(155, 114, 203, 0.34);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   color: #f8fafc;
   cursor: pointer;
-  box-shadow: 0 10px 36px rgba(66, 133, 244, 0.28);
+  box-shadow: none;
   transition: all 0.25s ease;
+}
+
+.gemini-dock.expanded,
+.gemini-dock.state-listening,
+.gemini-dock.state-speaking,
+.gemini-dock.listening,
+.gemini-dock.active {
+  background: rgba(10, 15, 28, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .gemini-dock.expanded {
   left: 16px;
   right: 16px;
-  bottom: 14px;
-  border-radius: 28px;
+  bottom: 12px;
+  border-radius: 26px;
   max-width: min(740px, calc(100vw - 32px));
   margin: 0 auto;
-  padding: 15px 22px;
+  padding: 14px 20px;
 }
 
 .gemini-dock-top {
   display: flex;
   align-items: center;
-  gap: 13px;
+  gap: 10px;
   width: 100%;
 }
 
@@ -1118,8 +1128,8 @@ html, body {
 }
 
 .gemini-icon-wrap {
-  width: 38px;
-  height: 38px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -1127,8 +1137,8 @@ html, body {
 }
 
 .gemini-dock.expanded .gemini-icon-wrap {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
 }
 
 .gemini-svg {
@@ -1159,7 +1169,7 @@ html, body {
 }
 
 .gemini-dock-title {
-  font-size: 1.02rem;
+  font-size: 0.94rem;
   font-weight: 700;
   white-space: nowrap;
   background: linear-gradient(90deg, #93c5fd, #d8b4fe, #fda4af);
@@ -1168,8 +1178,8 @@ html, body {
 }
 
 .gemini-dock-sub {
-  font-size: 0.78rem;
-  color: var(--muted-color);
+  font-size: 0.7rem;
+  color: rgba(248, 250, 252, 0.72);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1440,14 +1450,14 @@ html, body {
 
 @media (max-width: 780px) {
   .stage {
-    padding: 40px 14px 86px;
+    padding: 20px 14px 68px;
   }
   .widget-root {
-    gap: clamp(8px, 1.3vh, 14px);
+    gap: clamp(6px, 1vh, 11px);
     align-content: space-evenly;
   }
   .sensors-panel {
-    gap: clamp(8px, 1.2vh, 14px);
+    gap: clamp(7px, 1vh, 12px);
   }
   .widget-root.layout-landscape,
   .widget-root.layout-bento,
@@ -1520,18 +1530,18 @@ html, body {
     padding: 2px 7px;
   }
   .forecast-strip {
-    gap: 8px;
+    gap: 7px;
   }
   .forecast-item {
-    padding: clamp(8px, 1.2vh, 13px) 8px;
-    border-radius: 18px;
-    gap: 4px;
+    padding: clamp(6px, 0.9vh, 10px) 8px;
+    border-radius: 17px;
+    gap: 3px;
   }
-  .forecast-day { font-size: 0.88rem; }
-  .forecast-date { font-size: 0.7rem; }
-  .forecast-temps { font-size: 1.1rem; }
-  .forecast-cond { font-size: 0.68rem; }
-  .forecast-icon { width: clamp(48px, 13vw, 60px); height: clamp(48px, 13vw, 60px); }
+  .forecast-day { font-size: 0.85rem; }
+  .forecast-date { font-size: 0.68rem; }
+  .forecast-temps { font-size: 1.04rem; }
+  .forecast-cond { font-size: 0.66rem; }
+  .forecast-icon { width: clamp(40px, 11vw, 52px); height: clamp(40px, 11vw, 52px); }
 
   /* When weather alerts or UAV/missile threats appear, compact forecast to fit cleanly above Gemini */
   .widget-root.has-threats .threats-bar {

@@ -1477,7 +1477,7 @@
         screenLatestApkUrl = d.apkUrl || '';
         screenLatestApkSize = Number(d.apkSize || 0);
         screenLatestVersion = d.latestVersion || '';
-        otaBannerText.textContent = `⬆ Доступна v${d.latestVersion}`;
+        otaBannerText.textContent = `⬆ Обновить до v${d.latestVersion}`;
         otaBannerBtn.hidden = false;
       } else if (d.ok && !d.updateAvailable) {
         screenLatestApkUrl = '';
@@ -1510,10 +1510,6 @@
   if (otaBannerBtn) {
     otaBannerBtn.addEventListener('click', async () => {
       if (screenOtaBusy) return;
-      if (!screenLatestApkUrl) {
-        location.href = 'settings.html';
-        return;
-      }
       screenOtaBusy = true;
       if (otaBannerText) otaBannerText.textContent = '⬇ Подготовка загрузки…';
       try {
@@ -1521,8 +1517,8 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            apkUrl: screenLatestApkUrl,
-            apkSize: screenLatestApkSize,
+            apkUrl: screenLatestApkUrl || '',
+            apkSize: screenLatestApkSize || 0,
             token: config.updates?.token || ''
           })
         });

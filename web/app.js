@@ -373,6 +373,8 @@
     cityLabel: document.getElementById('cityLabel'),
     weatherBadge: document.getElementById('weatherBadge'),
     outdoorTemp: document.getElementById('outdoorTemp'),
+    feelsLikeBox: document.getElementById('feelsLikeBox'),
+    feelsLikeVal: document.getElementById('feelsLikeVal'),
     outdoorMeta: document.getElementById('outdoorMeta'),
     outdoorIcon: document.getElementById('outdoorIcon'),
     forecastStrip: document.getElementById('forecastStrip'),
@@ -963,7 +965,7 @@
     const w = config.weather;
     const loc = getEffectiveWeatherLocation();
     const unitParam = w.units === 'fahrenheit' ? '&temperature_unit=fahrenheit' : '';
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,surface_pressure&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=6${unitParam}`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(loc.latitude)}&longitude=${encodeURIComponent(loc.longitude)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,surface_pressure&hourly=weather_code,visibility,wind_gusts_10m,temperature_2m,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&timezone=auto&forecast_days=6${unitParam}`;
 
     try {
       const res = await fetch(url);
@@ -1021,10 +1023,26 @@
       }
 
       el.outdoorTemp.textContent = `${Math.round(cur.temperature_2m)}°`;
+      if (el.feelsLikeBox && el.feelsLikeVal) {
+        const feels = Math.round(cur.apparent_temperature);
+        el.feelsLikeVal.textContent = `${feels}°`;
+        el.feelsLikeBox.hidden = !Number.isFinite(feels);
+      }
       el.weatherBadge.textContent = info.label;
       el.outdoorIcon.innerHTML = WeatherIcons.getWeatherSvg(cur.weather_code, cur.is_day, config.theme.animatedIcons);
 
-      const chips = [`<span class="meta-chip">Ощущ. ${Math.round(cur.apparent_temperature)}°</span>`];
+      const hTimes2 = data.hourly?.time || [];
+      const hProb = data.hourly?.precipitation_probability || [];
+      const curPref2 = String(cur.time || '').slice(0, 13);
+      let pStart = hTimes2.findIndex((t) => String(t).startsWith(curPref2));
+      if (pStart < 0) pStart = 0;
+      let maxPrecipProb = 0;
+      for (let i = pStart; i <= Math.min(hProb.length - 1, pStart + 5); i++) {
+        const p = Number(hProb[i] ?? 0);
+        if (Number.isFinite(p) && p > maxPrecipProb) maxPrecipProb = p;
+      }
+
+      const chips = [`<span class="meta-chip" title="Вероятность осадков в ближайшие 6 часов">☔ ${Math.round(maxPrecipProb)}%</span>`];
       if (config.layout.showHumidity) chips.push(`<span class="meta-chip">💧 ${Math.round(cur.relative_humidity_2m)}%</span>`);
       if (config.layout.showWind) chips.push(`<span class="meta-chip">💨 ${Math.round(cur.wind_speed_10m)} км/ч</span>`);
       if (config.layout.showPressure !== false) {
